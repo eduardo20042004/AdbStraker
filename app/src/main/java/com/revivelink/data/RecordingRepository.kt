@@ -32,7 +32,7 @@ class RecordingRepository(private val context: Context) {
 
     fun getRecordingsDir(): File {
         val ext = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
-        val dir = if (ext != null) File(ext, "ReviveLink") else File(context.filesDir, "recordings")
+        val dir = if (ext != null) File(ext, "AdbStraker") else File(context.filesDir, "recordings")
         if (!dir.exists()) {
             dir.mkdirs()
         }

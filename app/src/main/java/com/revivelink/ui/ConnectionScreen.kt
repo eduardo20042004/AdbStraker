@@ -131,7 +131,7 @@ fun ConnectionScreen(
     val discoveryManager = remember { HostDiscoveryManager(context) }
     val updateManager = remember { AppUpdateManager(context) }
     val recordingRepository = remember { RecordingRepository(context) }
-    val sharedPrefs = remember { context.getSharedPreferences("ReviveLinkPrefs", Context.MODE_PRIVATE) }
+    val sharedPrefs = remember { context.getSharedPreferences("AdbStrakerPrefs", Context.MODE_PRIVATE) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val updateState by updateManager.state.collectAsState()
@@ -435,7 +435,7 @@ fun ConnectionScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.app_logo),
-                                contentDescription = "Logo ReviveLink",
+                                contentDescription = "Logo AdbStraker",
                                 modifier = Modifier
                                     .size(30.dp)
                                     .clip(RoundedCornerShape(8.dp))
@@ -444,7 +444,7 @@ fun ConnectionScreen(
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
-                                text = "ReviveLink",
+                                text = "AdbStraker",
                                 color = NeuTextPrimary,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -508,7 +508,7 @@ fun ConnectionScreen(
                     DrawerMenuCard(
                         icon = Icons.Default.Radar,
                         title = "Buscar Dispositivos",
-                        subtitle = "Encontrar hosts ReviveLink autorizados",
+                        subtitle = "Encontrar hosts AdbStraker autorizados",
                         isActive = false,
                         iconTint = NeuAccentCoral,
                         onClick = {
@@ -520,7 +520,7 @@ fun ConnectionScreen(
                     DrawerMenuCard(
                         icon = Icons.Default.Android,
                         title = "Helper e APKs (USB / Wi-Fi)",
-                        subtitle = "Instalar ReLink Helper ou APK",
+                        subtitle = "Instalar AdbStraker Helper ou APK",
                         isActive = false,
                         iconTint = NeuSuccess,
                         onClick = {
@@ -598,7 +598,7 @@ fun ConnectionScreen(
                         )
                     }
                     Text(
-                        text = "Painel de Controle ReviveLink",
+                        text = "Painel de Controle AdbStraker",
                         color = NeuTextMuted,
                         fontSize = 11.sp,
                         textAlign = TextAlign.Center,
@@ -934,7 +934,7 @@ fun ConnectionScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 Text(
-                    text = "ReviveLink // Controle ADB Local Autorizado",
+                    text = "AdbStraker // Controle ADB Local Autorizado",
                     color = NeuTextMuted,
                     fontSize = 11.sp,
                     textAlign = TextAlign.Center,
@@ -1034,7 +1034,7 @@ fun ConnectionScreen(
             textContentColor = NeuTextSecondary,
             title = {
                 Text(
-                    text = "ReviveLink",
+                    text = "AdbStraker",
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = NeuTextPrimary

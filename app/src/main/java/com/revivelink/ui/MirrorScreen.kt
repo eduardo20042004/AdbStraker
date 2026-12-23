@@ -128,7 +128,7 @@ fun MirrorScreen(
     val activity = context as? ComponentActivity
     val coroutineScope = rememberCoroutineScope()
     val recordingRepository = remember { RecordingRepository(context) }
-    val sharedPrefs = remember { context.getSharedPreferences("ReviveLinkPrefs", Context.MODE_PRIVATE) }
+    val sharedPrefs = remember { context.getSharedPreferences("AdbStrakerPrefs", Context.MODE_PRIVATE) }
 
     val sessionState by session.state.collectAsState()
     val fps by session.fps.collectAsState()
@@ -228,7 +228,7 @@ fun MirrorScreen(
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.app_logo),
-                        contentDescription = "ReviveLink",
+                        contentDescription = "AdbStraker",
                         modifier = Modifier
                             .size(26.dp)
                             .clip(RoundedCornerShape(7.dp))

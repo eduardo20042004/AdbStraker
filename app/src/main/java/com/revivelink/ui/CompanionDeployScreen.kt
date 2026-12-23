@@ -225,7 +225,7 @@ fun CompanionDeployScreen(
                             lineHeight = 16.sp
                         )
                         Text(
-                            text = "• O ReLink Helper é transparente (exibe notificação ativa): evita a expiração da chave em 7 dias, reativa a Depuração sem fio (Android 11+) e responde na rede local (UDP 45454).",
+                            text = "• O AdbStraker Helper é transparente (exibe notificação ativa): evita a expiração da chave em 7 dias, reativa a Depuração sem fio (Android 11+) e responde na rede local (UDP 45454).",
                             color = NeuTextSecondary,
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp
@@ -240,7 +240,7 @@ fun CompanionDeployScreen(
                 }
             }
 
-            // Section 1: Bundled ReLink Helper
+            // Section 1: Bundled AdbStraker Helper
             NeumorphicCard(
                 cornerRadius = 18.dp,
                 contentPadding = PaddingValues(16.dp),
@@ -257,7 +257,7 @@ fun CompanionDeployScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "ReLink Helper (embutido)",
+                                text = "AdbStraker Helper (embutido)",
                                 color = NeuTextPrimary,
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.ExtraBold

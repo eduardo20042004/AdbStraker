@@ -23,6 +23,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Adb-straker"
+rootProject.name = "AdbStraker"
 include(":app")
 include(":host")

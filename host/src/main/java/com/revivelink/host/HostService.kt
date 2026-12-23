@@ -60,7 +60,7 @@ class HostService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
-                "ReLink Helper",
+                "AdbStraker Helper",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Mantém a descoberta LAN (UDP 45454) e ajustes ADB autorizados"
@@ -72,7 +72,7 @@ class HostService : Service() {
 
         val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, NOTIFICATION_CHANNEL_ID)
-                .setContentTitle("ReLink Helper ativo")
+                .setContentTitle("AdbStraker Helper ativo")
                 .setContentText("Descoberta LAN e manutenção ADB autorizada em execução")
                 .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
                 .setOngoing(true)
@@ -80,7 +80,7 @@ class HostService : Service() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
-                .setContentTitle("ReLink Helper ativo")
+                .setContentTitle("AdbStraker Helper ativo")
                 .setContentText("Descoberta LAN e manutenção ADB autorizada em execução")
                 .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
                 .setOngoing(true)

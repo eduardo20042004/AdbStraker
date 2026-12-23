@@ -108,12 +108,12 @@ object CompanionProvisioner {
                 }
             }
             if (!outFile.exists() || outFile.length() == 0L) {
-                return@withContext Result.failure(IllegalStateException("O APK do ReLink Helper está vazio."))
+                return@withContext Result.failure(IllegalStateException("O APK do AdbStraker Helper está vazio."))
             }
             Result.success(outFile)
         } catch (t: Throwable) {
             Result.failure(
-                IllegalStateException("APK do ReLink Helper não encontrado nos assets: ${t.message}")
+                IllegalStateException("APK do AdbStraker Helper não encontrado nos assets: ${t.message}")
             )
         }
     }
@@ -139,7 +139,7 @@ object CompanionProvisioner {
             usbAdbManager = usbAdbManager,
             activeUsbAdbManager = activeUsbAdbManager,
             apkFile = apkFile,
-            displayTitle = "ReLink Helper",
+            displayTitle = "AdbStraker Helper",
             isCompanionHelper = true,
             enableTcpIp5555 = enableTcpIp5555,
             onProgress = onProgress
@@ -188,7 +188,7 @@ object CompanionProvisioner {
             port = port,
             activeWifiAdbManager = activeWifiAdbManager,
             apkFile = apkFile,
-            displayTitle = "ReLink Helper",
+            displayTitle = "AdbStraker Helper",
             isCompanionHelper = true,
             onProgress = onProgress
         )
@@ -409,7 +409,7 @@ object CompanionProvisioner {
         }
 
         val summaryTitle = if (isCompanionHelper) {
-            "ReLink Helper instalado e configurado"
+            "AdbStraker Helper instalado e configurado"
         } else {
             "$displayTitle instalado com sucesso"
         }

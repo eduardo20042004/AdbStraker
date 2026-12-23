@@ -232,7 +232,7 @@ class MirroringService : Service() {
         }
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ReviveLink Espelhamento Ativo")
+            .setContentTitle("AdbStraker Espelhamento Ativo")
             .setContentText("Conectado a $targetAddress")
             .setSmallIcon(R.drawable.ic_notification)
             .setContentIntent(pendingIntent)

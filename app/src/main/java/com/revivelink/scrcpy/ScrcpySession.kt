@@ -400,7 +400,7 @@ class ScrcpySession(
             try {
                 if (text != lastSyncedClipboard) {
                     lastSyncedClipboard = text
-                    val clip = android.content.ClipData.newPlainText("ReviveLink", text)
+                    val clip = android.content.ClipData.newPlainText("AdbStraker", text)
                     clipboard.setPrimaryClip(clip)
                 }
             } catch (_: Exception) {}

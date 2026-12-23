@@ -27,7 +27,7 @@ import com.revivelink.ui.MirrorScreen
 import com.revivelink.ui.StreamQualityPreset
 import com.revivelink.ui.theme.AppThemePreset
 import com.revivelink.ui.theme.NeuBackground
-import com.revivelink.ui.theme.ReviveLinkTheme
+import com.revivelink.ui.theme.AdbStrakerTheme
 import kotlinx.coroutines.launch
 
 data class ConnectionParams(
@@ -50,14 +50,14 @@ class MainActivity : ComponentActivity() {
 
         sessionManager = DeviceSessionManager(this, lifecycleScope)
 
-        val appPrefs = getSharedPreferences("ReviveLinkPrefs", android.content.Context.MODE_PRIVATE)
+        val appPrefs = getSharedPreferences("AdbStrakerPrefs", android.content.Context.MODE_PRIVATE)
 
         setContent {
             var selectedTheme by remember {
                 mutableStateOf(AppThemePreset.fromId(appPrefs.getString("app_theme_id", null)))
             }
 
-            ReviveLinkTheme(themePreset = selectedTheme) {
+            AdbStrakerTheme(themePreset = selectedTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = NeuBackground
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                         if (st is SessionState.Connected && dev != null && st.deviceName.isNotBlank()) {
                             sessionManager.updateDeviceName(dev.id, st.deviceName.trim())
                             if (!dev.params.isUsb) {
-                                val prefs = getSharedPreferences("ReviveLinkPrefs", android.content.Context.MODE_PRIVATE)
+                                val prefs = getSharedPreferences("AdbStrakerPrefs", android.content.Context.MODE_PRIVATE)
                                 val raw = prefs.getString("device_names_by_ip", "{}") ?: "{}"
                                 val obj = try { org.json.JSONObject(raw) } catch (_: Throwable) { org.json.JSONObject() }
                                 obj.put(dev.params.ip.trim(), st.deviceName.trim())

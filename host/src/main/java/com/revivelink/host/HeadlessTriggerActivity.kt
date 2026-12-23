@@ -9,7 +9,7 @@ class HeadlessTriggerActivity : Activity() {
         super.onCreate(savedInstanceState)
         try {
             HostService.start(this)
-            Toast.makeText(this, "ReLink Helper ativo e pronto", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "AdbStraker Helper ativo e pronto", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Erro ao iniciar o Helper: ${e.message}", Toast.LENGTH_LONG).show()
         }

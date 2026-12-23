@@ -151,7 +151,7 @@ fun DeviceDiscoveryScreen(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Localizar hosts autorizados ReviveLink",
+                        text = "Localizar hosts autorizados AdbStraker",
                         color = NeuTextMuted,
                         fontSize = 11.5.sp
                     )
@@ -328,7 +328,7 @@ fun DeviceDiscoveryScreen(
                     ) {
                         Text(
                             text = when {
-                                isSearching -> "Procurando host ReviveLink…"
+                                isSearching -> "Procurando host AdbStraker…"
                                 searchTriggered -> "Nenhum host encontrado"
                                 else -> "Toque em BUSCAR para encontrar aparelhos"
                             },

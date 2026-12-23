@@ -13,7 +13,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 @Composable
-fun ReviveLinkTheme(
+fun AdbStrakerTheme(
     themePreset: AppThemePreset = AppThemePreset.SOFT_LIGHT,
     content: @Composable () -> Unit
 ) {

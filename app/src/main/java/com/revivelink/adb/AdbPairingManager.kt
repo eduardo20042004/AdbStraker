@@ -119,7 +119,7 @@ class AdbPairingManager(private val context: Context) {
         kpg.initialize(2048, SecureRandom())
         val keyPair = kpg.generateKeyPair()
 
-        val subject = X500Name("CN=ReviveLink")
+        val subject = X500Name("CN=AdbStraker")
         val serial = BigInteger.valueOf(System.currentTimeMillis())
         val notBefore = Date(System.currentTimeMillis() - 86400000L)
         val notAfter = Date(System.currentTimeMillis() + 30L * 365 * 86400000L)

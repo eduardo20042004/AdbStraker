@@ -391,7 +391,7 @@ class AdbManager(private val context: Context) {
                 }
             }
 
-            onProgress("Iniciando serviço ReLink Helper…")
+            onProgress("Iniciando serviço AdbStraker Helper…")
             val fgsRes = try {
                 currentDadb.shell(
                     "am start-foreground-service -n ${com.revivelink.provisioning.CompanionProvisioner.COMPANION_SERVICE}"
@@ -401,15 +401,15 @@ class AdbManager(private val context: Context) {
             }
 
             if (fgsRes != null && fgsRes.exitCode == 0 && !fgsRes.allOutput.contains("Error", ignoreCase = true)) {
-                applied.add("Serviço ReLink Helper iniciado (notificação visível no aparelho alvo).")
+                applied.add("Serviço AdbStraker Helper iniciado (notificação visível no aparelho alvo).")
             } else {
                 val actRes = currentDadb.shell(
                     "am start -n ${com.revivelink.provisioning.CompanionProvisioner.COMPANION_ACTIVITY}"
                 )
                 if (actRes.exitCode == 0) {
-                    applied.add("ReLink Helper aberto para iniciar o serviço em primeiro plano.")
+                    applied.add("AdbStraker Helper aberto para iniciar o serviço em primeiro plano.")
                 } else {
-                    applied.add("Aviso: abra o app 'ReLink Helper' uma vez no aparelho alvo para iniciar o serviço.")
+                    applied.add("Aviso: abra o app 'AdbStraker Helper' uma vez no aparelho alvo para iniciar o serviço.")
                 }
             }
 

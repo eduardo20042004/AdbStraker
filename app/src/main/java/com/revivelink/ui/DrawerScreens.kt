@@ -601,7 +601,7 @@ fun SecurityAuthScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "O ReviveLink conecta apenas a dispositivos que você autoriza explicitamente via QR Code, código manual de 6 dígitos ou confirmação USB. Não utiliza exploits, força bruta, nuvem ou telemetria externa.",
+                    text = "O AdbStraker conecta apenas a dispositivos que você autoriza explicitamente via QR Code, código manual de 6 dígitos ou confirmação USB. Não utiliza exploits, força bruta, nuvem ou telemetria externa.",
                     color = NeuTextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -832,7 +832,7 @@ fun AppSettingsScreen(
                         NeumorphicIconButton(
                             onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("ReviveLink Logs", AppLogBuffer.exportText()))
+                                cm.setPrimaryClip(ClipData.newPlainText("AdbStraker Logs", AppLogBuffer.exportText()))
                                 Toast.makeText(context, "Logs copiados", Toast.LENGTH_SHORT).show()
                             },
                             icon = Icons.Default.ContentCopy,

@@ -5,7 +5,7 @@
         path="updates/" />
     <external-files-path
         name="recordings_ext"
-        path="Movies/ReviveLink/" />
+        path="Movies/AdbStraker/" />
     <files-path
         name="recordings_int"
         path="recordings/" />

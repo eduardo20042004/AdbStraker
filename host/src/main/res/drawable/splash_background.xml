@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Deep obsidian dark background matching ReviveLink Host theme -->
+    <!-- Deep obsidian dark background matching AdbStraker Host theme -->
     <item>
         <color android:color="#0B0D12" />
     </item>
 
-    <!-- Centered high-resolution ReviveLink Host 3D Logo with full branding and zero clipping -->
+    <!-- Centered high-resolution AdbStraker Host 3D Logo with full branding and zero clipping -->
     <item
         android:width="200dp"
         android:height="200dp"

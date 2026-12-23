@@ -43,7 +43,7 @@ class AppUpdateManager(private val context: Context) {
         private const val LATEST_RELEASE_API = "https://api.github.com/repos/bayazidzaman/revivelink/releases/latest"
         private const val LATEST_RELEASE_WEB = "https://github.com/bayazidzaman/revivelink/releases/latest"
         private const val RELEASES_BASE_URL = "https://github.com/bayazidzaman/revivelink/releases"
-        private const val PREFS_NAME = "ReviveLinkPrefs"
+        private const val PREFS_NAME = "AdbStrakerPrefs"
         private const val KEY_LAST_CHECK_TIME = "update_last_check_ms"
         private const val KEY_ETAG = "update_etag"
         private const val KEY_DISMISSED_VERSION = "update_dismissed_version"
@@ -110,7 +110,7 @@ class AppUpdateManager(private val context: Context) {
                 connectTimeout = 8_000
                 readTimeout = 8_000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "ReviveLink-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "AdbStraker-Android/${BuildConfig.VERSION_NAME}")
                 val savedEtag = prefs.getString(KEY_ETAG, null)
                 if (!force && !savedEtag.isNullOrBlank()) {
                     setRequestProperty("If-None-Match", savedEtag)
@@ -197,7 +197,7 @@ class AppUpdateManager(private val context: Context) {
                 connectTimeout = 8_000
                 readTimeout = 8_000
                 instanceFollowRedirects = false
-                setRequestProperty("User-Agent", "ReviveLink-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "AdbStraker-Android/${BuildConfig.VERSION_NAME}")
             }
 
             val code = webConn.responseCode
@@ -213,8 +213,8 @@ class AppUpdateManager(private val context: Context) {
             }
 
             val tagName = location.substring(tagIndex + tagMarker.length).trim().substringBefore("?").substringBefore("/")
-            val appApkUrl = "$RELEASES_BASE_URL/download/$tagName/ReviveLink-$tagName.apk"
-            val hostApkUrl = "$RELEASES_BASE_URL/download/$tagName/ReviveLink-Host-$tagName.apk"
+            val appApkUrl = "$RELEASES_BASE_URL/download/$tagName/AdbStraker-$tagName.apk"
+            val hostApkUrl = "$RELEASES_BASE_URL/download/$tagName/AdbStraker-Host-$tagName.apk"
 
             applyLatestRelease(
                 tagName = tagName,
@@ -269,13 +269,13 @@ class AppUpdateManager(private val context: Context) {
         var conn: HttpURLConnection? = null
         try {
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, "ReviveLink-${info.versionName.removePrefix("v")}.apk")
+            val outFile = File(updatesDir, "AdbStraker-${info.versionName.removePrefix("v")}.apk")
 
             conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "ReviveLink-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "AdbStraker-Android/${BuildConfig.VERSION_NAME}")
             }
 
             val totalBytes = conn.contentLengthLong.takeIf { it > 0 } ?: -1L
