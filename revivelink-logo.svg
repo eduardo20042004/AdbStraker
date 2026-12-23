@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ReviveLink Logo">
+  <defs>
+    <!-- Background -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0E1117" />
+      <stop offset="100%" stop-color="#07090D" />
+    </linearGradient>
+
+    <!-- Subtle phone screen surface -->
+    <linearGradient id="screenGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#202634" />
+      <stop offset="100%" stop-color="#171B26" />
+    </linearGradient>
+
+    <!-- Signature ReviveLink Blue -> Indigo gradient -->
+    <linearGradient id="linkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="50%" stop-color="#5579F6" />
+      <stop offset="100%" stop-color="#7C6BF2" />
+    </linearGradient>
+
+    <!-- Subtle glow for connecting bridge arc -->
+    <filter id="bridgeGlow" x="-30%" y="-60%" width="160%" height="220%">
+      <feGaussianBlur stdDeviation="10" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <!-- Ambient glow behind the bridge -->
+    <radialGradient id="ambientGlow" cx="50%" cy="38%" r="28%">
+      <stop offset="0%" stop-color="#3B82F6" stop-opacity="0.28" />
+      <stop offset="60%" stop-color="#6366F1" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#0B0D12" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  <!-- Rounded dark app badge background -->
+  <rect x="0" y="0" width="512" height="512" rx="108" fill="url(#bgGrad)" />
+  <rect x="0" y="0" width="512" height="512" rx="108" fill="url(#ambientGlow)" />
+
+  <!-- Left Smartphone (positioned slightly higher) -->
+  <g>
+    <rect x="64" y="114" width="162" height="320" rx="24" fill="url(#screenGrad)" stroke="#FFFFFF" stroke-width="6" />
+    <rect x="70" y="120" width="150" height="308" rx="19" fill="none" stroke="#0B0D12" stroke-width="4" opacity="0.65" />
+  </g>
+
+  <!-- Right Smartphone (positioned slightly lower) -->
+  <g>
+    <rect x="286" y="140" width="162" height="320" rx="24" fill="url(#screenGrad)" stroke="#FFFFFF" stroke-width="6" />
+    <rect x="292" y="146" width="150" height="308" rx="19" fill="none" stroke="#0B0D12" stroke-width="4" opacity="0.65" />
+  </g>
+
+  <!-- Concentric Wireless Signal Arcs -->
+  <g fill="none" stroke="url(#linkGrad)" stroke-linecap="round">
+    <!-- Outer arc -->
+    <path d="M 200 72 A 76 76 0 0 1 312 72" stroke-width="13" />
+    <!-- Inner arc -->
+    <path d="M 218 90 A 52 52 0 0 1 294 90" stroke-width="13" />
+  </g>
+
+  <!-- Connecting Bridge Arc across both devices -->
+  <g fill="none" stroke="url(#linkGrad)" stroke-linecap="round" filter="url(#bridgeGlow)">
+    <path d="M 162 214 A 126 126 0 0 1 350 214" stroke-width="16" />
+  </g>
+</svg>

@@ -1,0 +1,1306 @@
+package com.revivelink.ui
+
+import android.content.Context
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.revivelink.BuildConfig
+import com.revivelink.R
+import com.revivelink.adb.AdbManager
+import com.revivelink.adb.AdbPairingManager
+import com.revivelink.data.RecordingRepository
+import com.revivelink.discovery.DiscoveredHostDevice
+import com.revivelink.discovery.HostDiscoveryManager
+import com.revivelink.scrcpy.ManagedDevice
+import com.revivelink.scrcpy.SessionState
+import com.revivelink.ui.theme.AppThemePreset
+import com.revivelink.ui.theme.NeuAccentCoral
+import com.revivelink.ui.theme.NeuAccentCoralBorder
+import com.revivelink.ui.theme.NeuAccentCoralLight
+import com.revivelink.ui.theme.NeuBackground
+import com.revivelink.ui.theme.NeuBorderSoft
+import com.revivelink.ui.theme.NeuCyanLive
+import com.revivelink.ui.theme.NeuDarkShadow
+import com.revivelink.ui.theme.NeuDivider
+import com.revivelink.ui.theme.NeuSuccess
+import com.revivelink.ui.theme.NeuSuccessSoft
+import com.revivelink.ui.theme.NeuSurface
+import com.revivelink.ui.theme.NeuSurfaceBright
+import com.revivelink.ui.theme.NeuSurfaceSunken
+import com.revivelink.ui.theme.NeuTextMuted
+import com.revivelink.ui.theme.NeuTextPrimary
+import com.revivelink.ui.theme.NeuTextSecondary
+import com.revivelink.update.AppUpdateManager
+import com.revivelink.update.UpdateState
+import com.revivelink.usb.UsbAdbManager
+import kotlinx.coroutines.launch
+
+private enum class HomeSubScreen {
+    NONE,
+    DISCOVERY,
+    COMPANION,
+    RECORDINGS,
+    SECURITY,
+    SETTINGS
+}
+
+@Composable
+fun ConnectionScreen(
+    sessionState: SessionState,
+    usbAdbManager: UsbAdbManager,
+    selectedTheme: AppThemePreset,
+    onThemeChange: (AppThemePreset) -> Unit,
+    onConnect: (ip: String, port: Int, preset: StreamQualityPreset, turnScreenOff: Boolean, isUsb: Boolean, viewOnly: Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    connectedDevices: List<ManagedDevice> = emptyList(),
+    onResumeDevice: (String, Boolean) -> Unit = { _, _ -> },
+    onDisconnectDevice: (String) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val pairingManager = remember { AdbPairingManager(context) }
+    val discoveryManager = remember { HostDiscoveryManager(context) }
+    val updateManager = remember { AppUpdateManager(context) }
+    val recordingRepository = remember { RecordingRepository(context) }
+    val sharedPrefs = remember { context.getSharedPreferences("ReviveLinkPrefs", Context.MODE_PRIVATE) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val updateState by updateManager.state.collectAsState()
+
+    var savedIps by remember {
+        mutableStateOf(sharedPrefs.getStringSet("saved_ips", emptySet())?.toList() ?: emptyList())
+    }
+    var deviceNamesByIp by remember {
+        val raw = sharedPrefs.getString("device_names_by_ip", "{}") ?: "{}"
+        val map = mutableMapOf<String, String>()
+        try {
+            val obj = org.json.JSONObject(raw)
+            obj.keys().forEach { key ->
+                val v = obj.optString(key, "")
+                if (v.isNotBlank()) map[key] = v
+            }
+        } catch (_: Throwable) {}
+        mutableStateOf(map.toMap())
+    }
+
+    var selectedMode by remember { mutableStateOf(ConnectionMode.WIFI) }
+    var targetInput by remember {
+        val savedIp = sharedPrefs.getString("last_used_ip", "")?.takeIf { it.isNotBlank() } ?: AdbManager.DEFAULT_IP
+        val savedPort = sharedPrefs.getString("last_used_port", AdbManager.DEFAULT_PORT.toString()) ?: AdbManager.DEFAULT_PORT.toString()
+        mutableStateOf("$savedIp:$savedPort")
+    }
+
+    var autoDetectEnabled by remember { mutableStateOf(sharedPrefs.getBoolean("auto_detect_hosts", true)) }
+    var autoReconnectEnabled by remember { mutableStateOf(sharedPrefs.getBoolean("auto_reconnect", true)) }
+    var autoWirelessOnUsbDisconnect by remember {
+        mutableStateOf(sharedPrefs.getBoolean("auto_wireless_on_usb_disconnect", false))
+    }
+    var turnScreenOffOnConnect by remember { mutableStateOf(sharedPrefs.getBoolean("last_screen_off", true)) }
+    var defaultRecordSeconds by remember { mutableIntStateOf(sharedPrefs.getInt("default_record_seconds", 30)) }
+
+    var discoveredHosts by remember { mutableStateOf<List<DiscoveredHostDevice>>(emptyList()) }
+    var isScanningHosts by remember { mutableStateOf(false) }
+
+    var discoveredUsbDevice by remember { mutableStateOf<UsbAdbManager.DiscoveredAdbDevice?>(null) }
+    var isSwitchingToWireless by remember { mutableStateOf(false) }
+    var switchStatusMessage by remember { mutableStateOf<String?>(null) }
+    var switchStatusIsError by remember { mutableStateOf(false) }
+
+    var activeSubScreen by remember { mutableStateOf(HomeSubScreen.NONE) }
+    var showPairingDialog by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showQuickGuideDialog by remember { mutableStateOf(false) }
+    var selectedActionTarget by remember { mutableStateOf<TargetActionInfo?>(null) }
+    var actionDialogRecordingBusy by remember { mutableStateOf(false) }
+    var actionDialogRecordingMsg by remember { mutableStateOf<String?>(null) }
+
+    val presets = remember { DefaultQualityPresets }
+    var selectedPreset by remember {
+        val savedIndex = sharedPrefs.getInt("last_preset_index", 0)
+        mutableStateOf(presets.getOrElse(savedIndex) { presets[0] })
+    }
+
+    fun parseTarget(raw: String): Pair<String, Int> {
+        val trimmed = raw.trim()
+        val parts = trimmed.split(":")
+        val ip = parts.firstOrNull().orEmpty().trim()
+        val port = parts.getOrNull(1)?.toIntOrNull() ?: AdbManager.DEFAULT_PORT
+        return ip to port
+    }
+
+    fun saveKnownTarget(ip: String, port: Int, name: String = "") {
+        if (ip.isBlank()) return
+        val newSet = savedIps.toMutableSet().apply { add(ip) }
+        val newNames = deviceNamesByIp.toMutableMap()
+        if (name.isNotBlank()) {
+            newNames[ip] = name.trim()
+        }
+        val json = org.json.JSONObject()
+        newNames.forEach { (k, v) -> json.put(k, v) }
+        sharedPrefs.edit()
+            .putString("last_used_ip", ip)
+            .putString("last_used_port", port.toString())
+            .putStringSet("saved_ips", newSet)
+            .putString("device_names_by_ip", json.toString())
+            .apply()
+        savedIps = newSet.toList()
+        deviceNamesByIp = newNames.toMap()
+    }
+
+    fun runQuickHostScan() {
+        if (isScanningHosts) return
+        isScanningHosts = true
+        coroutineScope.launch {
+            val found = discoveryManager.searchHosts(timeoutMs = 1800)
+            discoveredHosts = found
+            found.forEach { host ->
+                saveKnownTarget(host.ip, host.port, host.name)
+            }
+            isScanningHosts = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        updateManager.checkForUpdates(force = false)
+        if (autoDetectEnabled) {
+            runQuickHostScan()
+        }
+    }
+
+    LaunchedEffect(selectedMode) {
+        if (selectedMode == ConnectionMode.USB) {
+            discoveredUsbDevice = usbAdbManager.findConnectedAdbDevice()
+        }
+    }
+
+    val isConnecting = sessionState is SessionState.Connecting
+    val isUsbMode = selectedMode == ConnectionMode.USB
+    val hasUpdateBadge = updateState is UpdateState.Available || updateState is UpdateState.ReadyToInstall
+
+    // Handle Drawer Sub-Screens cleanly with BackHandler
+    if (activeSubScreen != HomeSubScreen.NONE) {
+        BackHandler { activeSubScreen = HomeSubScreen.NONE }
+        when (activeSubScreen) {
+            HomeSubScreen.DISCOVERY -> DeviceDiscoveryScreen(
+                discoveryManager = discoveryManager,
+                onDeviceSelected = { selectedIp, selectedPort, selectedName ->
+                    targetInput = "$selectedIp:$selectedPort"
+                    saveKnownTarget(selectedIp, selectedPort, selectedName)
+                    activeSubScreen = HomeSubScreen.NONE
+                    onConnect(selectedIp, selectedPort, selectedPreset, turnScreenOffOnConnect, false, false)
+                },
+                onBack = { activeSubScreen = HomeSubScreen.NONE }
+            )
+            HomeSubScreen.COMPANION -> {
+                val activeUsbDev = connectedDevices.firstOrNull { it.params.isUsb && it.session.adbManager.isConnected }
+                val activeWifiDev = connectedDevices.firstOrNull { !it.params.isUsb && it.session.adbManager.isConnected }
+                CompanionDeployScreen(
+                    usbAdbManager = usbAdbManager,
+                    initialWifiTarget = targetInput,
+                    activeUsbAdbManager = activeUsbDev?.session?.adbManager,
+                    activeWifiAdbManager = activeWifiDev?.session?.adbManager,
+                    onWifiIpDetected = { ip, port ->
+                        targetInput = "$ip:$port"
+                        saveKnownTarget(ip, port)
+                    },
+                    onBack = { activeSubScreen = HomeSubScreen.NONE }
+                )
+            }
+            HomeSubScreen.RECORDINGS -> RecordedFilesScreen(
+                repository = recordingRepository,
+                onBack = { activeSubScreen = HomeSubScreen.NONE }
+            )
+            HomeSubScreen.SECURITY -> {
+                val activeDev = connectedDevices.firstOrNull { it.session.adbManager.isConnected }
+                SecurityAuthScreen(
+                    pairedCount = savedIps.count { pairingManager.isDevicePaired(it) },
+                    activeAdbManager = activeDev?.session?.adbManager,
+                    activeDeviceName = activeDev?.lastKnownName,
+                    onBack = { activeSubScreen = HomeSubScreen.NONE }
+                )
+            }
+            HomeSubScreen.SETTINGS -> AppSettingsScreen(
+                selectedTheme = selectedTheme,
+                onThemeChange = onThemeChange,
+                defaultMaxSize = selectedPreset.maxSize,
+                onDefaultMaxSizeChange = { maxPx ->
+                    val matchIndex = presets.indexOfFirst { it.maxSize == maxPx }.takeIf { it >= 0 }
+                        ?: presets.indexOfFirst { it.maxSize >= maxPx }.takeIf { it >= 0 }
+                        ?: presets.lastIndex
+                    selectedPreset = presets[matchIndex]
+                    sharedPrefs.edit()
+                        .putInt("last_preset_index", matchIndex)
+                        .putInt("preferred_cap_px", maxPx)
+                        .apply()
+                },
+                defaultRecordSeconds = defaultRecordSeconds,
+                onDefaultRecordSecondsChange = { sec ->
+                    defaultRecordSeconds = sec
+                    sharedPrefs.edit().putInt("default_record_seconds", sec).apply()
+                },
+                autoReconnect = autoReconnectEnabled,
+                onAutoReconnectChange = { enabled ->
+                    autoReconnectEnabled = enabled
+                    sharedPrefs.edit().putBoolean("auto_reconnect", enabled).apply()
+                    connectedDevices.forEach { it.session.autoReconnectEnabled = enabled }
+                },
+                defaultScreenOff = turnScreenOffOnConnect,
+                onDefaultScreenOffChange = { enabled ->
+                    turnScreenOffOnConnect = enabled
+                    sharedPrefs.edit().putBoolean("last_screen_off", enabled).apply()
+                },
+                autoWirelessOnUsbDisconnect = autoWirelessOnUsbDisconnect,
+                onAutoWirelessOnUsbDisconnectChange = { enabled ->
+                    autoWirelessOnUsbDisconnect = enabled
+                    sharedPrefs.edit().putBoolean("auto_wireless_on_usb_disconnect", enabled).apply()
+                },
+                onBack = { activeSubScreen = HomeSubScreen.NONE }
+            )
+            HomeSubScreen.NONE -> Unit
+        }
+        return
+    }
+
+    // Back from open drawer closes it; back from USB returns to Wi-Fi
+    BackHandler(enabled = drawerState.isOpen) {
+        coroutineScope.launch { drawerState.close() }
+    }
+    BackHandler(enabled = !drawerState.isOpen && selectedMode == ConnectionMode.USB && !showPairingDialog && !showAboutDialog) {
+        selectedMode = ConnectionMode.WIFI
+    }
+
+    // Build unified device cards list (connected first, then discovered, then saved)
+    val deviceItems = remember(connectedDevices, discoveredHosts, savedIps, deviceNamesByIp) {
+        val result = mutableListOf<TargetActionInfo>()
+        val seenKeys = mutableSetOf<String>()
+
+        connectedDevices.forEach { dev ->
+            val key = if (dev.params.isUsb) "usb" else "${dev.params.ip}:${dev.params.port}"
+            if (seenKeys.add(key)) {
+                result.add(
+                    TargetActionInfo(
+                        name = dev.lastKnownName.ifBlank { if (dev.params.isUsb) "Dispositivo USB" else dev.params.ip },
+                        ip = if (dev.params.isUsb) "USB OTG" else dev.params.ip,
+                        port = dev.params.port,
+                        isConnected = true,
+                        isPaired = true,
+                        deviceId = dev.id
+                    )
+                )
+            }
+        }
+
+        discoveredHosts.forEach { host ->
+            val key = "${host.ip}:${host.port}"
+            if (seenKeys.add(key)) {
+                result.add(
+                    TargetActionInfo(
+                        name = host.name,
+                        ip = host.ip,
+                        port = host.port,
+                        isConnected = false,
+                        isPaired = pairingManager.isDevicePaired(host.ip)
+                    )
+                )
+            }
+        }
+
+        savedIps.forEach { ip ->
+            val defaultPort = sharedPrefs.getString("last_used_port", "5555")?.toIntOrNull() ?: 5555
+            val key = "$ip:$defaultPort"
+            if (seenKeys.add(key) && seenKeys.none { it.startsWith("$ip:") }) {
+                result.add(
+                    TargetActionInfo(
+                        name = deviceNamesByIp[ip] ?: ip,
+                        ip = ip,
+                        port = defaultPort,
+                        isConnected = false,
+                        isPaired = pairingManager.isDevicePaired(ip)
+                    )
+                )
+            }
+        }
+
+        result
+    }
+
+    val (parsedIp, parsedPort) = parseTarget(targetInput)
+    val canConnect = if (isUsbMode) {
+        discoveredUsbDevice != null && discoveredUsbDevice!!.hasPermission
+    } else {
+        parsedIp.isNotBlank()
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = NeuBackground,
+                modifier = Modifier
+                    .width(300.dp)
+                    .fillMaxHeight()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 20.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    // Drawer Brand Header
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .neumorphicRaised(
+                                    cornerRadius = 13.dp,
+                                    shadowOffset = 3.dp,
+                                    shadowBlur = 7.dp,
+                                    backgroundColor = NeuSurfaceBright
+                                )
+                                .clip(RoundedCornerShape(13.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                painter = painterResource(id = R.drawable.app_logo),
+                                contentDescription = "Logo ReviveLink",
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column {
+                            Text(
+                                text = "ReviveLink",
+                                color = NeuTextPrimary,
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Controle e Auditoria ADB",
+                                color = NeuTextMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .neumorphicRaised(
+                                cornerRadius = 12.dp,
+                                shadowOffset = 3.dp,
+                                shadowBlur = 8.dp,
+                                backgroundColor = NeuAccentCoral,
+                                darkShadowColor = NeuAccentCoral.copy(alpha = 0.4f)
+                            )
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.horizontalGradient(listOf(NeuAccentCoralLight, NeuAccentCoral)))
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "Menu Principal",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Settings,
+                        title = "Configurações e Extras",
+                        subtitle = "Temas, padrões, USB→Wi-Fi e logs",
+                        isActive = false,
+                        iconTint = NeuTextSecondary,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            activeSubScreen = HomeSubScreen.SETTINGS
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Videocam,
+                        title = "Espelhar e Gravar Tela",
+                        subtitle = "Transmissão ao vivo, controle e captura",
+                        isActive = true,
+                        iconTint = NeuAccentCoral,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Radar,
+                        title = "Buscar Dispositivos",
+                        subtitle = "Encontrar hosts ReviveLink autorizados",
+                        isActive = false,
+                        iconTint = NeuAccentCoral,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            activeSubScreen = HomeSubScreen.DISCOVERY
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Android,
+                        title = "Helper e APKs (USB / Wi-Fi)",
+                        subtitle = "Instalar ReLink Helper ou APK",
+                        isActive = false,
+                        iconTint = NeuSuccess,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            activeSubScreen = HomeSubScreen.COMPANION
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.FolderOpen,
+                        title = "Vídeos e Capturas",
+                        subtitle = "Armazenamento local e compartilhamento",
+                        isActive = false,
+                        iconTint = Color(0xFFD97706),
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            activeSubScreen = HomeSubScreen.RECORDINGS
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Lock,
+                        title = "Segurança e Auditoria",
+                        subtitle = "Diagnóstico real somente leitura e chaves",
+                        isActive = false,
+                        iconTint = Color(0xFFCA8A04),
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            activeSubScreen = HomeSubScreen.SECURITY
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Info,
+                        title = "Sobre e Versão (v${BuildConfig.VERSION_NAME})",
+                        subtitle = "Atualizações, guia rápido e licença",
+                        isActive = false,
+                        iconTint = NeuCyanLive,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            showAboutDialog = true
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "TEMA RÁPIDO",
+                        color = NeuTextMuted,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.8.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    ThemePresetSelector(
+                        selected = selectedTheme,
+                        onSelect = onThemeChange
+                    )
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .neumorphicSunken(cornerRadius = 12.dp, backgroundColor = NeuSurfaceSunken)
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "ADB LOCAL // SOMENTE AUTORIZADO",
+                            color = NeuTextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
+                    Text(
+                        text = "Painel de Controle ReviveLink",
+                        color = NeuTextMuted,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = NeuBackground
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 18.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 1. Neumorphic Top Header
+                CompactTopBar(
+                    selectedMode = selectedMode,
+                    isConnecting = isConnecting,
+                    hasUpdateBadge = hasUpdateBadge,
+                    onSelectMode = { mode ->
+                        selectedMode = mode
+                        if (mode == ConnectionMode.USB) {
+                            discoveredUsbDevice = usbAdbManager.findConnectedAdbDevice()
+                        }
+                    },
+                    onOpenAbout = { showAboutDialog = true },
+                    onOpenDrawer = { coroutineScope.launch { drawerState.open() } }
+                )
+
+                // 2. Update Banner
+                if (updateState is UpdateState.Available ||
+                    updateState is UpdateState.Downloading ||
+                    updateState is UpdateState.ReadyToInstall
+                ) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    UpdateBanner(
+                        state = updateState,
+                        onDownload = { info -> coroutineScope.launch { updateManager.downloadUpdate(info) } },
+                        onInstall = { file -> updateManager.launchInstaller(file) },
+                        onDismiss = { version -> updateManager.dismissVersion(version) },
+                        onReset = { updateManager.resetState() }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 3. ADD TARGET / LINK Card (matches Image 4)
+                NeumorphicCard(
+                    cornerRadius = 22.dp,
+                    shadowOffset = 5.dp,
+                    shadowBlur = 10.dp,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "ADICIONAR ALVO / LINK",
+                            color = NeuTextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp
+                        )
+                        NeumorphicStatusPill(
+                            text = if (isScanningHosts) "Buscando…" else "Pronto (${deviceItems.size})",
+                            dotColor = if (isScanningHosts) NeuCyanLive else NeuSuccess,
+                            backgroundColor = if (isScanningHosts) NeuSurfaceBright else NeuSuccessSoft
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    ConnectionModeToggleBar(
+                        selectedMode = selectedMode,
+                        isConnecting = isConnecting,
+                        onSelectMode = { mode ->
+                            selectedMode = mode
+                            if (mode == ConnectionMode.USB) {
+                                discoveredUsbDevice = usbAdbManager.findConnectedAdbDevice()
+                            }
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (!isUsbMode) {
+                        Text(
+                            text = "Alvo (IP:Porta)",
+                            color = NeuTextSecondary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        NeumorphicTextField(
+                            value = targetInput,
+                            onValueChange = { targetInput = it },
+                            placeholder = "192.168.0.145:5555",
+                            enabled = !isConnecting,
+                            leadingIcon = Icons.Default.Wifi,
+                            trailingContent = {
+                                NeumorphicIconButton(
+                                    onClick = {
+                                        pairingManager.resetState()
+                                        showPairingDialog = true
+                                    },
+                                    icon = Icons.Default.QrCode2,
+                                    contentDescription = "Parear por QR ou PIN",
+                                    visualSize = 32.dp,
+                                    iconSize = 18.dp,
+                                    cornerRadius = 9.dp
+                                )
+                            },
+                            modifier = Modifier.testTag("target_address_input")
+                        )
+                    } else {
+                        UsbConnectionCard(
+                            discoveredUsbDevice = discoveredUsbDevice,
+                            isConnecting = isConnecting,
+                            isSwitchingToWireless = isSwitchingToWireless,
+                            switchStatusMessage = switchStatusMessage,
+                            switchStatusIsError = switchStatusIsError,
+                            onRefresh = { discoveredUsbDevice = usbAdbManager.findConnectedAdbDevice() },
+                            onRequestPermission = { dev -> usbAdbManager.requestPermission(dev) },
+                            onSwitchToWireless = {
+                                isSwitchingToWireless = true
+                                switchStatusMessage = null
+                                coroutineScope.launch {
+                                    val result = usbAdbManager.enableWirelessMode(5555)
+                                    isSwitchingToWireless = false
+                                    result.onSuccess { detectedIp ->
+                                        if (detectedIp.isNotBlank()) {
+                                            targetInput = "$detectedIp:5555"
+                                            saveKnownTarget(detectedIp, 5555)
+                                        }
+                                        switchStatusIsError = false
+                                        switchStatusMessage = if (detectedIp.isNotBlank()) {
+                                            "Porta 5555 ativada em $detectedIp! Desconecte o cabo e conecte via Wi-Fi."
+                                        } else {
+                                            "Porta 5555 ativada! Desconecte o cabo e conecte via Wi-Fi."
+                                        }
+                                        selectedMode = ConnectionMode.WIFI
+                                    }.onFailure { err ->
+                                        switchStatusIsError = true
+                                        switchStatusMessage = "Erro: ${err.message ?: "Falha ao ativar modo sem fio"}"
+                                    }
+                                }
+                            },
+                            onOpenCompanionDeploy = {
+                                activeSubScreen = HomeSubScreen.COMPANION
+                            }
+                        )
+                    }
+                }
+
+                // Error / Connecting Status Banner
+                ConnectionStatusBanner(sessionState = sessionState)
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // 4. Primary Coral Raised Button
+                ConnectActionButton(
+                    isConnecting = isConnecting,
+                    isUsbMode = isUsbMode,
+                    canConnect = canConnect,
+                    onClick = {
+                        if (!isUsbMode && parsedIp.isNotBlank()) {
+                            saveKnownTarget(parsedIp, parsedPort)
+                        }
+                        onConnect(parsedIp, parsedPort, selectedPreset, turnScreenOffOnConnect, isUsbMode, false)
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // 5. Auto-Detect & Auto-Reconnect Toggle Chips
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    NeumorphicToggleChip(
+                        label = "AUTO-DETECT.",
+                        isOn = autoDetectEnabled,
+                        onToggle = {
+                            autoDetectEnabled = !autoDetectEnabled
+                            sharedPrefs.edit().putBoolean("auto_detect_hosts", autoDetectEnabled).apply()
+                            if (autoDetectEnabled) runQuickHostScan()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toggle_auto_detect")
+                    )
+                    NeumorphicToggleChip(
+                        label = "AUTO-RECON.",
+                        isOn = autoReconnectEnabled,
+                        onToggle = {
+                            autoReconnectEnabled = !autoReconnectEnabled
+                            sharedPrefs.edit().putBoolean("auto_reconnect", autoReconnectEnabled).apply()
+                            connectedDevices.forEach { it.session.autoReconnectEnabled = autoReconnectEnabled }
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("toggle_auto_retry")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                if (!isUsbMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        QuickActionTile(
+                            icon = Icons.Default.Radar,
+                            title = if (isScanningHosts) "Buscando…" else "Buscar Hosts",
+                            enabled = !isConnecting && !isScanningHosts,
+                            onClick = { activeSubScreen = HomeSubScreen.DISCOVERY },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_scan_hosts_button")
+                        )
+                        QuickActionTile(
+                            icon = Icons.Default.QrCode2,
+                            title = "Parear",
+                            enabled = !isConnecting,
+                            onClick = {
+                                pairingManager.resetState()
+                                showPairingDialog = true
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_pair_button")
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
+                NeumorphicSectionLabel(
+                    text = "DISPOSITIVOS DETECTADOS (TOQUE)",
+                    trailing = {
+                        NeumorphicIconButton(
+                            onClick = { runQuickHostScan() },
+                            enabled = !isScanningHosts,
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "Atualizar hosts",
+                            visualSize = 32.dp,
+                            iconSize = 16.dp
+                        )
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (deviceItems.isEmpty()) {
+                    NeumorphicCard(
+                        cornerRadius = 18.dp,
+                        shadowOffset = 3.dp,
+                        shadowBlur = 7.dp,
+                        contentPadding = PaddingValues(18.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Nenhum dispositivo salvo ou detectado ainda. Digite IP:Porta acima ou toque em Buscar Hosts.",
+                            color = NeuTextMuted,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        deviceItems.forEach { item ->
+                            DetectedDeviceCard(
+                                item = item,
+                                onClick = {
+                                    actionDialogRecordingMsg = null
+                                    pairingManager.resetState()
+                                    selectedActionTarget = item
+                                },
+                                onDisconnect = if (item.isConnected && item.deviceId != null) {
+                                    { onDisconnectDevice(item.deviceId) }
+                                } else null
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // 8. Stream Settings Card
+                NeumorphicCard(
+                    cornerRadius = 20.dp,
+                    shadowOffset = 4.dp,
+                    shadowBlur = 8.dp,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    QualityPresetRow(
+                        presets = presets,
+                        selectedPreset = selectedPreset,
+                        enabled = !isConnecting,
+                        onSelect = { index, preset ->
+                            selectedPreset = preset
+                            sharedPrefs.edit().putInt("last_preset_index", index).apply()
+                        }
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = NeuDivider, thickness = 1.dp)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    ScreenOffRow(
+                        checked = turnScreenOffOnConnect,
+                        enabled = !isConnecting,
+                        onCheckedChange = {
+                            turnScreenOffOnConnect = it
+                            sharedPrefs.edit().putBoolean("last_screen_off", it).apply()
+                        }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Text(
+                    text = "ReviveLink // Controle ADB Local Autorizado",
+                    color = NeuTextMuted,
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+            }
+        }
+    }
+
+    // Safe Device Action Dialog (manual pairing, timed record & pull, live view/control)
+    selectedActionTarget?.let { target ->
+        val matchingManaged = connectedDevices.firstOrNull { dev ->
+            (target.deviceId != null && dev.id == target.deviceId) ||
+                (!dev.params.isUsb && dev.params.ip == target.ip && dev.params.port == target.port)
+        }
+        DeviceActionDialog(
+            target = target.copy(
+                isConnected = matchingManaged != null,
+                isPaired = matchingManaged != null || pairingManager.isDevicePaired(target.ip),
+                deviceId = matchingManaged?.id
+            ),
+            pairingManager = pairingManager,
+            initialDurationSeconds = defaultRecordSeconds,
+            isRecordingBusy = actionDialogRecordingBusy,
+            recordingMessage = actionDialogRecordingMsg,
+            onDurationChange = { sec ->
+                defaultRecordSeconds = sec
+                sharedPrefs.edit().putInt("default_record_seconds", sec).apply()
+            },
+            onOpenQrPairing = {
+                selectedActionTarget = null
+                pairingManager.resetState()
+                showPairingDialog = true
+            },
+            onPairSuccess = { pairedIp ->
+                saveKnownTarget(pairedIp, target.port, target.name)
+            },
+            onRecordAndPull = { durationSec ->
+                val activeDev = matchingManaged
+                if (activeDev == null) {
+                    Toast.makeText(context, "Conecte ao dispositivo primeiro para gravar", Toast.LENGTH_SHORT).show()
+                    return@DeviceActionDialog
+                }
+                actionDialogRecordingBusy = true
+                actionDialogRecordingMsg = "Iniciando gravação de ${durationSec}s…"
+                coroutineScope.launch {
+                    val outFile = recordingRepository.createVideoFile(activeDev.lastKnownName)
+                    val res = activeDev.session.recordScreen(durationSec, outFile) { msg ->
+                        actionDialogRecordingMsg = msg
+                    }
+                    actionDialogRecordingBusy = false
+                    res.onSuccess { file ->
+                        actionDialogRecordingMsg = "Salvo: ${file.name}"
+                        Toast.makeText(context, "Salvo em Vídeos e Capturas", Toast.LENGTH_SHORT).show()
+                    }.onFailure { err ->
+                        actionDialogRecordingMsg = "Erro: ${err.message}"
+                    }
+                }
+            },
+            onLaunchLiveView = { viewOnly ->
+                selectedActionTarget = null
+                if (matchingManaged != null) {
+                    onResumeDevice(matchingManaged.id, viewOnly)
+                } else {
+                    targetInput = "${target.ip}:${target.port}"
+                    saveKnownTarget(target.ip, target.port, target.name)
+                    onConnect(target.ip, target.port, selectedPreset, turnScreenOffOnConnect, false, viewOnly)
+                }
+            },
+            onDismiss = {
+                selectedActionTarget = null
+                actionDialogRecordingMsg = null
+            }
+        )
+    }
+
+    if (showPairingDialog) {
+        WirelessPairingDialog(
+            pairingManager = pairingManager,
+            initialIp = parsedIp,
+            onDismiss = { showPairingDialog = false },
+            onPairSuccess = { pairedIp ->
+                targetInput = "$pairedIp:5555"
+                saveKnownTarget(pairedIp, 5555)
+                showPairingDialog = false
+            }
+        )
+    }
+
+    if (showAboutDialog) {
+        AlertDialog(
+            onDismissRequest = { showAboutDialog = false },
+            containerColor = NeuSurfaceBright,
+            titleContentColor = NeuTextPrimary,
+            textContentColor = NeuTextSecondary,
+            title = {
+                Text(
+                    text = "ReviveLink",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = NeuTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "Versão ${BuildConfig.VERSION_NAME} · Apache 2.0",
+                        fontSize = 13.sp,
+                        color = NeuTextSecondary
+                    )
+                    UpdateBanner(
+                        state = updateState,
+                        onDownload = { info -> coroutineScope.launch { updateManager.downloadUpdate(info) } },
+                        onInstall = { file -> updateManager.launchInstaller(file) },
+                        onDismiss = { version -> updateManager.dismissVersion(version) },
+                        onReset = { updateManager.resetState() }
+                    )
+                    val isChecking = updateState is UpdateState.Checking
+                    NeumorphicButton(
+                        onClick = { coroutineScope.launch { updateManager.checkForUpdates(force = true) } },
+                        enabled = !isChecking,
+                        isAccentCoral = true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        if (isChecking) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Verificando…", fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Buscar atualizações", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    NeumorphicButton(
+                        onClick = {
+                            showAboutDialog = false
+                            showQuickGuideDialog = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Guia Rápido", fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAboutDialog = false }) {
+                    Text("Fechar", color = NeuTextSecondary, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (showQuickGuideDialog) {
+        AlertDialog(
+            onDismissRequest = { showQuickGuideDialog = false },
+            containerColor = NeuSurfaceBright,
+            titleContentColor = NeuTextPrimary,
+            textContentColor = NeuTextSecondary,
+            title = {
+                Text(
+                    text = "Guia Rápido",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = NeuTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    GuideStepCard("Wi-Fi (primeira vez)", "Mesmo Wi-Fi ou Hotspot → Ative Depuração sem fio → Parear (QR ou código 6 dígitos) → Conectar.")
+                    GuideStepCard("Cabo USB → Wi-Fi", "Ative Depuração USB → Conecte o cabo OTG → O IP Wi-Fi é salvo automaticamente. Ative 'Configurar Wi-Fi ao desconectar USB' nas Configurações para preparar a porta 5555 (dura até reiniciar o alvo).")
+                    GuideStepCard("Auditoria Real", "Conecte um dispositivo autorizado e abra Menu > Segurança e Auditoria para inspecionar falhas reais de configuração sem alterar o sistema.")
+                    GuideStepCard("Controles de Espelhamento", "Modo (Controlar / Visualizar) · Res. (720/1280/1920px) · Teclas · Gravar e Captura.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickGuideDialog = false }) {
+                    Text("Entendi", color = NeuAccentCoral, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DrawerMenuCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    isActive: Boolean,
+    iconTint: Color,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neumorphicRaised(
+                cornerRadius = 16.dp,
+                shadowOffset = 3.5.dp,
+                shadowBlur = 7.dp,
+                backgroundColor = if (isActive) NeuSurfaceBright else NeuSurface,
+                darkShadowColor = if (isActive) NeuAccentCoral.copy(alpha = 0.28f) else NeuDarkShadow.copy(alpha = 0.65f)
+            )
+            .clip(shape)
+            .border(
+                width = if (isActive) 1.5.dp else 1.dp,
+                color = if (isActive) NeuAccentCoralBorder else NeuBorderSoft,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(22.dp)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = NeuTextPrimary,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                color = NeuTextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetectedDeviceCard(
+    item: TargetActionInfo,
+    onClick: () -> Unit,
+    onDisconnect: (() -> Unit)?
+) {
+    val bgColor = if (item.isConnected) NeuSuccessSoft else NeuSurfaceBright
+    val borderColor = if (item.isConnected) NeuSuccess.copy(alpha = 0.48f) else NeuBorderSoft
+    val shape = RoundedCornerShape(18.dp)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .neumorphicRaised(
+                cornerRadius = 18.dp,
+                shadowOffset = 4.dp,
+                shadowBlur = 8.dp,
+                backgroundColor = bgColor
+            )
+            .clip(shape)
+            .border(1.3.dp, borderColor, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (item.isConnected) NeuSuccess.copy(alpha = 0.16f) else NeuSurfaceSunken),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (item.isConnected) Icons.Default.Smartphone else Icons.Default.PhoneAndroid,
+                contentDescription = null,
+                tint = if (item.isConnected) NeuSuccess else NeuTextPrimary,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = item.name,
+                    color = NeuTextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (item.isConnected) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "[CONECTADO]",
+                        color = NeuSuccess,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                } else if (item.isPaired) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "[PAREADO]",
+                        color = NeuCyanLive,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (item.isConnected) {
+                    "${item.ip}:${item.port} — toque para ver / gravar"
+                } else {
+                    "${item.ip}:${item.port} — toque para parear ou controlar"
+                },
+                color = NeuTextSecondary,
+                fontSize = 11.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (onDisconnect != null) {
+            TextButton(onClick = onDisconnect) {
+                Text(
+                    text = "Fechar",
+                    color = NeuAccentCoral,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuideStepCard(title: String, body: String) {
+    NeumorphicCard(
+        cornerRadius = 12.dp,
+        shadowOffset = 2.dp,
+        shadowBlur = 4.dp,
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = title,
+            color = NeuTextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = body,
+            color = NeuTextSecondary,
+            fontSize = 12.sp,
+            lineHeight = 16.sp
+        )
+    }
+}
