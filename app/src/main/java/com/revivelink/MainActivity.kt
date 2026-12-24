@@ -297,6 +297,9 @@ class MainActivity : ComponentActivity() {
                             initialScreenOff = activeDevice.params.turnScreenOff,
                             isUsb = activeDevice.params.isUsb,
                             initialViewOnly = launchViewOnly,
+                            onFullscreenChange = { immersive ->
+                                setImmersiveMode(immersive)
+                            },
                             connectedDevices = connectedDevices,
                             onSwitchDevice = { targetId ->
                                 sessionManager.switchTo(targetId)

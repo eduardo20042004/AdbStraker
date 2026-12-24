@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revivelink.tailscale.TailscaleClient
+import com.revivelink.tailscale.TailscaleAssist
 import com.revivelink.tailscale.TailscaleGate
 import com.revivelink.tailscale.TailscaleDevice
 import com.revivelink.tailscale.TailscaleParsers
@@ -54,7 +55,9 @@ import com.revivelink.ui.theme.NeuBorderSoft
 import com.revivelink.ui.theme.NeuBackground
 import com.revivelink.ui.theme.NeuCyanLive
 import com.revivelink.ui.theme.NeuDivider
+import com.revivelink.ui.theme.NeuAccentCoralSoft
 import com.revivelink.ui.theme.NeuSuccess
+import com.revivelink.ui.theme.NeuSuccessSoft
 import com.revivelink.ui.theme.NeuSurfaceBright
 import com.revivelink.ui.theme.NeuSurfaceSunken
 import com.revivelink.ui.theme.NeuTextMuted
@@ -227,6 +230,71 @@ fun TailscaleScreen(
             }
             Spacer(modifier = Modifier.height(14.dp))
         } else {
+            NeumorphicCard(
+                cornerRadius = 20.dp,
+                shadowOffset = 4.dp,
+                shadowBlur = 8.dp,
+                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "ASSISTENTE TAILSCALE",
+                        color = NeuTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.5.sp
+                    )
+                    NeumorphicStatusPill(
+                        text = if (TailscaleAssist.isInstalled(context)) "APP OK" else "FALTA APP",
+                        dotColor = if (TailscaleAssist.isInstalled(context)) NeuSuccess else NeuAccentCoral,
+                        backgroundColor = if (TailscaleAssist.isInstalled(context)) NeuSuccessSoft else NeuAccentCoralSoft
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "O túnel vem do app oficial do Tailscale (1 login por aparelho — embutir o tailscaled num APK não é possível). Este assistente abre o Tailscale sozinho e espera o túnel subir antes de conectar. No aparelho quebrado, o Helper define a VPN do Tailscale como SEMPRE ATIVA: o túnel sobe no boot sem tocar na tela.",
+                    color = NeuTextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Atenção: o Android só permite UMA VPN ativa por vez — se você usa outra VPN no controlador, o túnel 100.x não sobe junto.",
+                    color = NeuAccentCoral,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    NeumorphicButton(
+                        onClick = {
+                            if (TailscaleAssist.isInstalled(context)) {
+                                TailscaleAssist.launchTailscale(context)
+                            } else {
+                                TailscaleAssist.openStorePage(context)
+                            }
+                        },
+                        isOutlinedCoral = !TailscaleAssist.isInstalled(context),
+                        cornerRadius = 12.dp,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                    ) {
+                        Text(
+                            if (TailscaleAssist.isInstalled(context)) "Abrir Tailscale" else "Instalar Tailscale",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
 
 
         NeumorphicCard(
@@ -433,7 +501,23 @@ fun TailscaleScreen(
                             onClick = {
                                 val port = targetPort.toIntOrNull() ?: 5555
                                 sharedPrefs.edit().putString("tailscale_port", port.toString()).apply()
-                                onConnect(ip, port, dev.name.substringBefore('.'))
+                                coroutineScope.launch {
+                                    statusIsError = false
+                                    statusMessage = "Assistente: abrindo Tailscale e aguardando o túnel $ip:$port…"
+                                    val ok = TailscaleAssist.awaitReachable(
+                                        ip = ip,
+                                        port = port,
+                                        launchIfDown = true,
+                                        context = context
+                                    )
+                                    if (ok) {
+                                        statusMessage = null
+                                        onConnect(ip, port, dev.name.substringBefore('.'))
+                                    } else {
+                                        statusIsError = true
+                                        statusMessage = "Túnel não subiu em 45s. Abra o Tailscale e confirme o login/VPN em ambos os aparelhos."
+                                    }
+                                }
                             },
                             isAccentCoral = true,
                             cornerRadius = 14.dp,

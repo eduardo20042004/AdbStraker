@@ -47,7 +47,10 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
@@ -121,6 +124,7 @@ fun MirrorScreen(
     initialScreenOff: Boolean = true,
     isUsb: Boolean = false,
     initialViewOnly: Boolean = false,
+    onFullscreenChange: (Boolean) -> Unit = {},
     connectedDevices: List<ManagedDevice> = emptyList(),
     onSwitchDevice: (String) -> Unit = {},
     onAddDevice: () -> Unit = {},
@@ -143,6 +147,10 @@ fun MirrorScreen(
 
     var showDeviceSwitcher by remember { mutableStateOf(false) }
     var isViewOnly by remember(deviceId, initialViewOnly) { mutableStateOf(initialViewOnly) }
+    var isFullscreen by remember(deviceId) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(isFullscreen) {
+        onFullscreenChange(isFullscreen)
+    }
     var isPhysicalScreenOff by remember(deviceId) { mutableStateOf(initialScreenOff) }
     var showFileManager by remember { mutableStateOf(false) }
     var selectedCapPx by remember(deviceId) {
@@ -248,14 +256,18 @@ fun MirrorScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(NeuBackground)
-            .windowInsetsPadding(
-                WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
-            )
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .background(if (isFullscreen) Color.Black else NeuBackground)
+            .then(
+                if (isFullscreen) Modifier else Modifier
+                    .windowInsetsPadding(
+                        WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top)
+                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+            ),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (!isFullscreen) {
         // 1. Header matching reference Image 1
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -301,6 +313,26 @@ fun MirrorScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                NeumorphicIconButton(
+                    onClick = { isViewOnly = !isViewOnly },
+                    icon = if (isViewOnly) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = if (isViewOnly) "Desbloquear controle (permitir ações)" else "Bloquear — só assistir",
+                    isActive = isViewOnly,
+                    activeColor = NeuCyanLive,
+                    visualSize = 38.dp,
+                    iconSize = 17.dp,
+                    cornerRadius = 11.dp,
+                    modifier = Modifier.testTag("mirror_lock_button")
+                )
+                NeumorphicIconButton(
+                    onClick = { isFullscreen = !isFullscreen },
+                    icon = Icons.Default.Fullscreen,
+                    contentDescription = "Tela cheia (vídeo expande por toda a tela)",
+                    visualSize = 38.dp,
+                    iconSize = 17.dp,
+                    cornerRadius = 11.dp,
+                    modifier = Modifier.testTag("mirror_fullscreen_button")
+                )
                 NeumorphicIconButton(
                     onClick = {
                         if (session.adbManager.isConnected) {
@@ -414,6 +446,9 @@ fun MirrorScreen(
             }
         }
 
+        }
+
+        if (!isFullscreen) {
         // 3. Título do modo + status
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -505,15 +540,20 @@ fun MirrorScreen(
             }
         }
 
+        }
+
         // 4. Viewport de vídeo
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .onSizeChanged { viewportSize = android.util.Size(it.width, it.height) }
-                .neumorphicSunken(cornerRadius = 18.dp, backgroundColor = NeuSurfaceSunken)
-                .border(1.dp, NeuBorderSoft, RoundedCornerShape(18.dp))
-                .padding(8.dp)
+                .then(
+                    if (isFullscreen) Modifier else Modifier
+                        .neumorphicSunken(cornerRadius = 18.dp, backgroundColor = NeuSurfaceSunken)
+                        .border(1.dp, NeuBorderSoft, RoundedCornerShape(18.dp))
+                )
+                .then(if (isFullscreen) Modifier else Modifier.padding(8.dp))
                 .clipToBounds(),
             contentAlignment = Alignment.Center
         ) {
@@ -607,7 +647,19 @@ fun MirrorScreen(
                             }
 
                             setOnTouchListener { v, event ->
-                                if (isViewOnly) return@setOnTouchListener false
+                                if (isViewOnly) {
+                                    // Bloqueado: engole tudo, exceto duplo-toque (alterna tela cheia)
+                                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                                        val now = android.os.SystemClock.uptimeMillis()
+                                        if (now - lastDoubleTapTime < 320L) {
+                                            lastDoubleTapTime = 0L
+                                            isFullscreen = !isFullscreen
+                                        } else {
+                                            lastDoubleTapTime = now
+                                        }
+                                    }
+                                    return@setOnTouchListener false
+                                }
 
                                 // Double-tap toggles FIT <-> FILL (reset zoom)
                                 if (event.actionMasked == MotionEvent.ACTION_DOWN && event.pointerCount == 1) {
@@ -757,8 +809,71 @@ fun MirrorScreen(
                     }
                 }
             }
+
+            // Indicador de bloqueio (só assistir)
+            if (isViewOnly) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "SÓ ASSISTIR · duplo toque = tela cheia",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
+            // Controles flutuantes em tela cheia
+            if (isFullscreen) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NeumorphicIconButton(
+                        onClick = { isViewOnly = !isViewOnly },
+                        icon = if (isViewOnly) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = if (isViewOnly) "Desbloquear controle" else "Bloquear (só assistir)",
+                        isActive = isViewOnly,
+                        activeColor = NeuCyanLive,
+                        visualSize = 34.dp,
+                        iconSize = 15.dp,
+                        cornerRadius = 10.dp
+                    )
+                    NeumorphicIconButton(
+                        onClick = {
+                            isPhysicalScreenOff = !isPhysicalScreenOff
+                            session.controller?.setScreenPowerMode(!isPhysicalScreenOff)
+                        },
+                        icon = if (isPhysicalScreenOff) Icons.Default.DarkMode else Icons.Default.LightMode,
+                        contentDescription = "Desligar/ligar visor do alvo",
+                        isActive = isPhysicalScreenOff,
+                        activeColor = NeuCyanLive,
+                        visualSize = 34.dp,
+                        iconSize = 15.dp,
+                        cornerRadius = 10.dp
+                    )
+                    NeumorphicIconButton(
+                        onClick = { isFullscreen = false },
+                        icon = Icons.Default.Close,
+                        contentDescription = "Sair da tela cheia",
+                        visualSize = 34.dp,
+                        iconSize = 15.dp,
+                        cornerRadius = 10.dp
+                    )
+                }
+            }
         }
 
+        if (!isFullscreen) {
         // 5. Seletor MODO
         ControlLabeledRow(label = "MODO") {
             NeumorphicButton(
@@ -786,6 +901,12 @@ fun MirrorScreen(
                 Text("Apenas ver", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
+        Text(
+            text = "«Apenas ver» trava os SEUS toques no controlador. Toques físicos na tela do alvo não podem ser bloqueados via ADB — use o ícone lua (DESLIGAR VISOR).",
+            color = NeuTextMuted,
+            fontSize = 9.5.sp,
+            lineHeight = 12.sp
+        )
 
         // 6. Seletor RES. (720px / 1280px / 1920px máx.)
         ControlLabeledRow(label = "RES.") {
@@ -885,7 +1006,7 @@ fun MirrorScreen(
             )
             NeumorphicIconButton(
                 onClick = { session.controller?.sendHome() },
-                icon = Icons.Default.FiberManualRecord,
+                icon = Icons.Default.Home,
                 contentDescription = "Início",
                 visualSize = 38.dp,
                 iconSize = 16.dp,
@@ -1040,6 +1161,7 @@ fun MirrorScreen(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+        }
         }
     }
 

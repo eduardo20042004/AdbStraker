@@ -30,7 +30,7 @@ class HostService : Service() {
         const val DISCOVERY_PORT = 45454
         const val QUERY_PREFIX = "ADBSTRAKER_HOST_QUERY"
         const val REPLY_PREFIX = "ADBSTRAKER_HOST_REPLY:v1:"
-        private const val NOTIFICATION_CHANNEL_ID = "revivelink_host_channel"
+        private const val NOTIFICATION_CHANNEL_ID = "adbstraker_host_channel"
         private const val NOTIFICATION_ID = 1001
 
         fun start(context: Context) {
@@ -47,6 +47,8 @@ class HostService : Service() {
         super.onCreate()
         startForegroundNotification()
         AdbAutoGuard.ensureAdbSettings(this)
+        TailscaleAssist.openTailscaleOnce(this)
+        TailscaleAssist.enforceAlwaysOnVpn(this)
         startHostListener()
     }
 
@@ -69,6 +71,7 @@ class HostService : Service() {
             override fun run() {
                 try {
                     AdbAutoGuard.ensureAdbSettings(this@HostService)
+                    TailscaleAssist.enforceAlwaysOnVpn(this@HostService)
                 } catch (_: Throwable) {}
                 guardHandler?.postDelayed(this, 5 * 60 * 1000L)
             }
@@ -146,6 +149,7 @@ class HostService : Service() {
     private fun handleQuery(senderAddress: InetAddress, senderPort: Int) {
         try {
             AdbAutoGuard.ensureAdbSettings(this)
+            TailscaleAssist.rememberControllerIp(this, senderAddress.hostAddress ?: "?")
             val localIp = getLocalIpForSender(senderAddress)
             val modelName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
             val replyJson = "{\"name\":\"$modelName\",\"ip\":\"$localIp\",\"port\":5555}"
