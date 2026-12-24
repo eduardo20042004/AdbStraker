@@ -10,7 +10,7 @@
 Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 
 [![Release](https://img.shields.io/github/v/release/eduardo20042004/AdbStraker?style=flat-square&color=18181B&label=release)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
-[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.4.0-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
+[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.4.1-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
 [![AdbStraker Helper](https://img.shields.io/badge/AdbStraker%20Helper-v1.2.0-22C55E?style=flat-square&logo=android&logoColor=white)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3B82F6?style=flat-square)](LICENSE)
 
@@ -51,6 +51,7 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 - **Tela cheia de verdade** — o vídeo expande por TODA a tela do controlador (sem barras nem moldura): botão ⛶ ou duplo toque; controles de bloqueio/visor flutuam por cima.
 - **Só Assistir (bloqueio)** — trava seus toques no controlador para nada ser clicado por acidente; indicador visível e alternância pelo cadeado no topo.
 - **Assistente Tailscale** — ao conectar por 100.x, o app abre o Tailscale sozinho e espera o túnel subir (até 45 s) antes de conectar; no alvo, o Helper define o Tailscale como **VPN Sempre Ativa** — o túnel sobe no boot sem tocar na tela quebrada.
+- **v2.4.1 — correção crítica do espelhamento**: o servidor scrcpy morria na partida («Unknown server option: codec_options») e o túnel nunca abria («Conexão recusada» em loop). Comando corrigido (`video_codec_options`, `tunnel_forward=false` — o server agora ESCUTA no `localabstract:scrcpy` que o app abre), saída do server aparece no log como linhas `server: …` para diagnóstico imediato, contador de reconexão deixou de reiniciar (backoff 1→2→4→8→10 s, máx. 5 tentativas) e o jar de 716 KB não é re-enviado a cada tentativa.
 - **Identidade única no alvo** — servidor scrcpy e descoberta LAN com nomes exclusivos do AdbStraker (`adbstraker-scrcpy-server.jar`, UDP `ADBSTRAKER_*`): dois controladores nunca se atrapalham; o Helper reafirma a Depuração sem fio a cada 5 minutos.
 - **Checador de atualizações e guia rápido** — consulta o GitHub Releases (com fallback para redirecionamentos públicos em erros `HTTP 403/429` de rate limit) e inclui um guia rápido de 4 cartões no diálogo de informações.
 
@@ -109,6 +110,17 @@ O AdbStraker **v2.3.0** já vem com um cliente OAuth do Tailscale **embutido no 
 3. Pronto: os dispositivos da sua conta Tailscale aparecem e se atualizam sozinhos (online/offline a cada 60 s). Toque no alvo → **Conectar por Tailscale**.
 
 No aparelho controlado, o **Helper v1.2.0** define o Tailscale como VPN **Sempre Ativa** (`always_on_vpn`, usando a WRITE_SECURE_SETTINGS já concedida): o túnel sobe sozinho a cada boot, sem tocar na tela quebrada. O Helper também abre o Tailscale uma única vez para o login inicial (feito via espelhamento do próprio AdbStraker). Embutir o motor do Tailscale (tailscaled) dentro dos APKs não é tecnicamente viável (SDK Go/gomobile + registro de nó interativo), então o app oficial do Tailscale permanece necessário — mas é instalado e conectado uma única vez; todo o resto é automático.
+
+### 🛠 Solução de problemas de conexão
+
+| Sintoma no log | Causa provável | O que fazer |
+|---|---|---|
+| `server: Unknown server option: …` | Versão desalinhada entre app e jar do servidor | Atualize ambos os APKs para a mesma versão |
+| `Conexão recusada` repetindo | O servidor scrcpy não subiu no alvo | Veja as linhas `server:` acima do erro no log do app |
+| `Dispositivo não autorizado` | A caixa de depuração USB não foi aceita no alvo | Toque em «Permitir» na tela do alvo (via espelhamento/USB OTG) |
+| `Rede indisponível` | Alvo saiu do Wi-Fi / trocou de rede | Reconecte o alvo à mesma rede e toque em INICIAR |
+
+**Espelhando o PRÓPRIO aparelho (controlador = alvo):** funciona — o ADB conecta a si mesmo (`ip-do-celular:5555`). O vídeo mostra o próprio AdbStraker (efeito de espelhos infinitos); para testar o controle sem loop visual, minimize o AdbStraker com a sessão ativa ou desligue o visor pelo ícone lua.
 
 **Requisitos:** app Tailscale instalado e conectado **nos dois aparelhos** (mesma conta) e a porta ADB 5555 ativada no alvo uma única vez. O status/listagem funciona com qualquer internet; o **controle remoto** em si exige o túnel do Tailscale ativo nos dois lados — é a criptografia WireGuard deles que encaminha o IP 100.x.
 
@@ -180,7 +192,7 @@ Baixe sempre a versão mais recente na página de [**Releases**](https://github.
 
 | Arquivo | App | Instalar em |
 | :-- | :-- | :-- |
-| `AdbStraker-v2.4.0.apk` | Controle/espelho (controlador) | Seu celular |
+| `AdbStraker-v2.4.1.apk` | Controle/espelho (controlador) | Seu celular |
 | `AdbStraker-Helper-v1.2.0.apk` | Companheiro headless | Celular com tela quebrada |
 
 ## 🙏 Créditos e licença

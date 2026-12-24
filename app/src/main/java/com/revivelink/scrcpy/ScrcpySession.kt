@@ -84,6 +84,7 @@ class ScrcpySession(
     private var reconnectJob: Job? = null
     private var networkWatchJob: Job? = null
     private var reconnectAttempts = 0
+    private var autoReconnectFlow = false
     private var userRequestedDisconnect = false
 
     private var lastHost: String = AdbManager.DEFAULT_IP
@@ -166,7 +167,7 @@ class ScrcpySession(
         val raw = e.message ?: ""
         return when {
             raw.contains("Connection refused", ignoreCase = true) ->
-                "Conexão recusada: a Depuração sem fio está ativa em $lastHost:$lastPort?"
+                "Conexão recusada: o servidor scrcpy não está escutando no alvo ainda (veja as linhas 'server:' no log — normalmente parâmetro inválido). O app reconecta automaticamente."
             raw.contains("device unauthorized", ignoreCase = true) || raw.contains("auth", ignoreCase = true) ->
                 "Dispositivo não autorizado: toque em 'Permitir' na tela do aparelho alvo."
             raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
@@ -186,7 +187,7 @@ class ScrcpySession(
         maxFps: Int = 30
     ) {
         userRequestedDisconnect = false
-        reconnectAttempts = 0
+        if (!autoReconnectFlow) reconnectAttempts = 0
         lastHost = host
         lastPort = port
         lastMaxSize = maxSize
@@ -205,6 +206,7 @@ class ScrcpySession(
                 disconnectInternal()
                 connectInternal(host, port, surface, maxSize, bitRate, maxFps)
                 reconnectAttempts = 0
+                autoReconnectFlow = false
             } catch (e: Throwable) {
                 if (!isActive || userRequestedDisconnect) return@launch
                 Log.e(TAG, "Connection failed", e)
@@ -226,7 +228,7 @@ class ScrcpySession(
         maxFps: Int = 30
     ) {
         userRequestedDisconnect = false
-        reconnectAttempts = 0
+        if (!autoReconnectFlow) reconnectAttempts = 0
         lastMaxSize = maxSize
         _currentMaxSize.value = maxSize
         lastBitRate = bitRate
@@ -249,6 +251,7 @@ class ScrcpySession(
 
                 connectInternal("127.0.0.1", bridge.port, surface, maxSize, bitRate, maxFps)
                 reconnectAttempts = 0
+                autoReconnectFlow = false
 
                 // Lê silenciosamente o IP Wi-Fi do dispositivo sem reiniciar adbd (mantém o espelhamento USB ativo)
                 launch(Dispatchers.IO) {
@@ -353,6 +356,7 @@ class ScrcpySession(
             if (!userRequestedDisconnect && _state.value is SessionState.Error) {
                 val activeSurf = currentSurface
                 if (activeSurf != null && activeSurf.isValid) {
+                    autoReconnectFlow = true
                     reconnect(activeSurf)
                 }
             }
@@ -395,7 +399,11 @@ class ScrcpySession(
         }
 
         if (vStream == null) {
-            throw IllegalStateException("Falha ao abrir socket de vídeo do scrcpy após $maxAttempts tentativas")
+            val srv = adbManager.serverOutputSummary()
+            throw IllegalStateException(
+                "Falha ao abrir socket de vídeo do scrcpy após $maxAttempts tentativas" +
+                    if (srv.isBlank()) "" else " — server disse: $srv"
+            )
         }
         videoStream = vStream
 
@@ -412,7 +420,11 @@ class ScrcpySession(
             }
         }
         if (cStream == null) {
-            throw IllegalStateException("Falha ao abrir socket de controle do scrcpy após $maxControlAttempts tentativas")
+            val srvC = adbManager.serverOutputSummary()
+            throw IllegalStateException(
+                "Falha ao abrir socket de controle do scrcpy após $maxControlAttempts tentativas" +
+                    if (srvC.isBlank()) "" else " — server disse: $srvC"
+            )
         }
         controlStream = cStream
 

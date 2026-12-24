@@ -3,11 +3,15 @@ package com.revivelink.adb
 import android.content.Context
 import android.util.Log
 import com.revivelink.data.AppLogBuffer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import dadb.AdbKeyPair
+import dadb.AdbShellResponse
 import dadb.AdbShellStream
 import dadb.AdbStream
 import dadb.Dadb
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +42,15 @@ class AdbManager(private val context: Context) {
 
     @Volatile
     private var isServerPushed = false
+    private val diagScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val serverTail = ArrayDeque<String>()
+    private var serverStartedAtMs = 0L
+    private val tailLock = Any()
+
+    /** Últimas linhas impressas pelo server (diagnóstico de falhas). */
+    fun serverOutputSummary(): String = synchronized(tailLock) {
+        if (serverTail.isEmpty()) "" else serverTail.joinToString(" | ").take(400)
+    }
 
     val isConnected: Boolean
         get() = dadb != null
@@ -140,15 +153,65 @@ class AdbManager(private val context: Context) {
                 Log.d(TAG, "Lingering scrcpy server cleanup: ${e.message}")
             }
 
-            val cmd = "CLASSPATH=$REMOTE_SERVER_PATH app_process / com.genymobile.scrcpy.Server $version " +
-                "tunnel_forward=true audio=false control=true send_frame_meta=true stay_awake=true " +
-                "max_size=$maxSize video_bit_rate=$bitRate max_fps=$maxFps codec_options=i-frame-interval=1 capture_orientation=@0"
+            val cmd = ScrcpyServerCommand.build(
+                version = version,
+                maxSize = maxSize,
+                bitRate = bitRate,
+                maxFps = maxFps
+            )
 
             Log.d(TAG, "Executing scrcpy-server shell command: $cmd")
             AppLogBuffer.add(TAG, "Iniciando servidor (${maxSize}px, ${maxFps}fps, ${bitRate / 1_000_000}Mbps)")
             val stream = currentDadb.openShell(cmd)
             shellStream = stream
+            synchronized(tailLock) { serverTail.clear() }
+            serverStartedAtMs = System.currentTimeMillis()
+            startServerOutputWatcher(stream)
             stream
+        }
+    }
+
+
+    /**
+     * Drena continuamente a saída do server (evita bloqueio por buffer cheio).
+     * Durante os primeiros 12 s loga tudo no app ("server: ...") — é onde
+     * aparecem as causas reais de falha (ex.: "Unknown server option").
+     */
+    /**
+     * Drena a saída do server (evita bloqueio por buffer cheio) e, se o
+     * processo morrer nos primeiros 15 s, loga as linhas — é onde aparecem as
+     * causas reais de falha (ex.: "Unknown server option: codec_options").
+     */
+    private fun startServerOutputWatcher(stream: AdbShellStream) {
+        diagScope.launch {
+            try {
+                val resp: AdbShellResponse? = try {
+                    stream.readAll()
+                } catch (_: Exception) {
+                    null
+                }
+                val elapsed = System.currentTimeMillis() - serverStartedAtMs
+                val text = ((resp?.output?.toString() ?: "") + "\n" + (resp?.errorOutput?.toString() ?: ""))
+                val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                synchronized(tailLock) {
+                    for (line in lines) {
+                        if (serverTail.size >= 12) serverTail.removeFirst()
+                        serverTail.addLast(line)
+                    }
+                }
+                if (elapsed < 15_000) {
+                    if (lines.isEmpty()) {
+                        AppLogBuffer.add(TAG, "server: processo encerrou sem saída (${(elapsed / 1000.0).toInt()}s)", isError = true)
+                    } else {
+                        lines.take(10).forEach {
+                            AppLogBuffer.add(TAG, "server: $it", isError = !it.contains("INFO"))
+                        }
+                        AppLogBuffer.add(TAG, "server: processo encerrou (${(elapsed / 1000.0).toInt()}s)", isError = true)
+                    }
+                }
+            } catch (_: Exception) {
+                // stream fechado pelo ciclo de vida normal da sessão
+            }
         }
     }
 
@@ -546,7 +609,6 @@ class AdbManager(private val context: Context) {
     }
 
     private fun disconnectUnlocked() {
-        isServerPushed = false
         try {
             shellStream?.close()
         } catch (_: Exception) {}
