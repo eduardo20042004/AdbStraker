@@ -79,7 +79,8 @@ data class TargetActionInfo(
     val port: Int,
     val isConnected: Boolean = false,
     val isPaired: Boolean = false,
-    val deviceId: String? = null
+    val deviceId: String? = null,
+    val isOnline: Boolean? = null
 )
 
 private val RecordDurationOptions = listOf(10, 30, 60, 120, 300)

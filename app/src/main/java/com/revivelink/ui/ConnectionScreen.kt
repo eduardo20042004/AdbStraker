@@ -103,6 +103,11 @@ import com.revivelink.ui.theme.NeuTextSecondary
 import com.revivelink.update.AppUpdateManager
 import com.revivelink.update.UpdateState
 import com.revivelink.usb.UsbAdbManager
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import com.revivelink.data.DeviceLiveStatus
+import com.revivelink.data.DeviceMonitor
 import kotlinx.coroutines.launch
 
 private enum class HomeSubScreen {
@@ -119,6 +124,7 @@ private enum class HomeSubScreen {
 fun ConnectionScreen(
     sessionState: SessionState,
     usbAdbManager: UsbAdbManager,
+    deviceMonitor: DeviceMonitor? = null,
     selectedTheme: AppThemePreset,
     onThemeChange: (AppThemePreset) -> Unit,
     onConnect: (ip: String, port: Int, preset: StreamQualityPreset, turnScreenOff: Boolean, isUsb: Boolean, viewOnly: Boolean) -> Unit,
@@ -137,6 +143,12 @@ fun ConnectionScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val updateState by updateManager.state.collectAsState()
+
+    val monitorStatus by remember {
+        deviceMonitor?.status ?: kotlinx.coroutines.flow.MutableStateFlow<Map<String, DeviceLiveStatus>>(emptyMap())
+    }.collectAsState()
+    var monitorOn by remember { mutableStateOf(deviceMonitor?.isMonitorEnabled() ?: false) }
+    var autoOnline by remember { mutableStateOf(deviceMonitor?.isAutoConnectOnline() ?: true) }
 
     var savedIps by remember {
         mutableStateOf(sharedPrefs.getStringSet("saved_ips", emptySet())?.toList() ?: emptyList())
@@ -394,7 +406,8 @@ fun ConnectionScreen(
                         ip = host.ip,
                         port = host.port,
                         isConnected = false,
-                        isPaired = pairingManager.isDevicePaired(host.ip)
+                        isPaired = pairingManager.isDevicePaired(host.ip),
+                        isOnline = monitorStatus[key]?.online
                     )
                 )
             }
@@ -411,7 +424,8 @@ fun ConnectionScreen(
                         ip = ip,
                         port = defaultPort,
                         isConnected = false,
-                        isPaired = pairingManager.isDevicePaired(ip)
+                        isPaired = pairingManager.isDevicePaired(ip),
+                        isOnline = monitorStatus[key]?.online
                     )
                 )
             }
@@ -938,6 +952,112 @@ fun ConnectionScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // 7.5 MONITOR EM TEMPO REAL + auto-conexão
+                NeumorphicCard(
+                    cornerRadius = 22.dp,
+                    shadowOffset = 5.dp,
+                    shadowBlur = 10.dp,
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "MONITOR EM TEMPO REAL",
+                            color = NeuTextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = 0.5.sp
+                        )
+                        NeumorphicStatusPill(
+                            text = if (monitorOn) "ATIVO · 30s" else "PAUSADO",
+                            dotColor = if (monitorOn) NeuCyanLive else NeuTextMuted,
+                            backgroundColor = if (monitorOn) NeuSuccessSoft else NeuSurfaceBright
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (monitorStatus.isEmpty()) {
+                        Text(
+                            text = "Salve um alvo (conectando uma vez) para acompanhar online/offline em tempo real e reconexão automática.",
+                            color = NeuTextSecondary,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp
+                        )
+                    } else {
+                        monitorStatus.values.take(6).forEach { st ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(if (st.online) NeuCyanLive else NeuTextMuted)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "${st.name} · ${st.ip}:${st.port}",
+                                        color = NeuTextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(st.lastCheckMs)),
+                                    color = NeuTextMuted,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        NeumorphicButton(
+                            onClick = {
+                                deviceMonitor?.setMonitorEnabled(!monitorOn)
+                                monitorOn = deviceMonitor?.isMonitorEnabled() ?: monitorOn
+                            },
+                            isOutlinedCoral = !monitorOn,
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        ) {
+                            Text(if (monitorOn) "Pausar varredura" else "Ativar varredura", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        NeumorphicButton(
+                            onClick = {
+                                deviceMonitor?.setAutoConnectOnline(!autoOnline)
+                                autoOnline = deviceMonitor?.isAutoConnectOnline() ?: autoOnline
+                            },
+                            isOutlinedCoral = !autoOnline,
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                        ) {
+                            Text(if (autoOnline) "Auto-conectar ✓" else "Auto-conectar ✗", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
                 // 8. Stream Settings Card
                 NeumorphicCard(
                     cornerRadius = 20.dp,
@@ -1274,6 +1394,15 @@ private fun DetectedDeviceCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
+                item.isOnline?.let { online ->
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(if (online) NeuCyanLive else NeuTextMuted)
+                    )
+                }
                 if (item.isConnected) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(

@@ -20,8 +20,11 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import com.revivelink.data.DeviceMonitor
 import com.revivelink.scrcpy.DeviceSessionManager
 import com.revivelink.scrcpy.SessionState
+import com.revivelink.ui.DefaultQualityPresets
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.revivelink.ui.ConnectionScreen
 import com.revivelink.ui.MirrorScreen
 import com.revivelink.ui.StreamQualityPreset
@@ -41,6 +44,8 @@ data class ConnectionParams(
 class MainActivity : ComponentActivity() {
 
     private lateinit var sessionManager: DeviceSessionManager
+    private lateinit var deviceMonitor: DeviceMonitor
+    private val monitorConnectFlow = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +56,29 @@ class MainActivity : ComponentActivity() {
         sessionManager = DeviceSessionManager(this, lifecycleScope)
 
         val appPrefs = getSharedPreferences("AdbStrakerPrefs", android.content.Context.MODE_PRIVATE)
+
+        // Real-time device monitor + automatic connections (native config, no manual steps)
+        deviceMonitor = DeviceMonitor(this, lifecycleScope)
+        deviceMonitor.onAutoConnect = { ip, port, name ->
+            try {
+                val preset = DefaultQualityPresets.getOrElse(appPrefs.getInt("last_preset_index", 0)) {
+                    DefaultQualityPresets.first()
+                }
+                val params = ConnectionParams(
+                    ip = ip,
+                    port = port,
+                    preset = preset,
+                    turnScreenOff = appPrefs.getBoolean("last_screen_off", true),
+                    isUsb = false
+                )
+                val managed = sessionManager.getOrCreate(params, fallbackName = name)
+                managed.session.autoReconnectEnabled = appPrefs.getBoolean("auto_reconnect", true)
+                sessionManager.switchTo(managed.id)
+                monitorConnectFlow.value = true
+            } catch (t: Throwable) {
+                android.util.Log.w("MainActivity", "Auto-connect failed: ${t.message}")
+            }
+        }
 
         setContent {
             var selectedTheme by remember {
@@ -92,6 +120,17 @@ class MainActivity : ComponentActivity() {
                                 permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             }
                         }
+                    }
+
+                    val monitorConnectEvent by monitorConnectFlow.collectAsState()
+                    LaunchedEffect(monitorConnectEvent) {
+                        if (monitorConnectEvent) {
+                            showConnectionScreen = false
+                            monitorConnectFlow.value = false
+                        }
+                    }
+                    LaunchedEffect(Unit) {
+                        deviceMonitor.start()
                     }
 
                     val hasAnyDevice = connectedDevices.isNotEmpty()
@@ -154,6 +193,7 @@ class MainActivity : ComponentActivity() {
                         ConnectionScreen(
                             sessionState = activeSessionState,
                             usbAdbManager = sessionManager.usbAdbManager,
+                            deviceMonitor = deviceMonitor,
                             selectedTheme = selectedTheme,
                             onThemeChange = { nextTheme ->
                                 selectedTheme = nextTheme

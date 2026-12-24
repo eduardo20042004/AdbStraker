@@ -26,3 +26,6 @@ scratch/
 *.jks
 *.keystore
 keystore.properties
+
+# Tailscale OAuth client credentials (embedded only in the APK, never in the repo)
+tailscale.properties

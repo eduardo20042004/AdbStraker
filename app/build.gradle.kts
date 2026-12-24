@@ -20,10 +20,29 @@ android {
         applicationId = "com.revivelink"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.2.0"
+        versionCode = 10
+        versionName = "2.3.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Tailscale OAuth client credentials: injected at build time from a
+        // gitignored file (tailscale.properties) so they live ONLY inside the
+        // published APK, never in the public repository source.
+        val tailscaleProps = Properties()
+        val tsFile = rootProject.file("tailscale.properties")
+        if (tsFile.exists()) {
+            tsFile.inputStream().use { tailscaleProps.load(it) }
+        }
+        buildConfigField(
+            "String",
+            "TAILSCALE_CLIENT_ID",
+            "\"${tailscaleProps.getProperty("client_id", "")}\""
+        )
+        buildConfigField(
+            "String",
+            "TAILSCALE_CLIENT_SECRET",
+            "\"${tailscaleProps.getProperty("client_secret", "")}\""
+        )
     }
 
     signingConfigs {

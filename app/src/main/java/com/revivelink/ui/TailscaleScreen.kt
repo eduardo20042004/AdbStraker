@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.revivelink.tailscale.TailscaleClient
+import com.revivelink.tailscale.TailscaleGate
 import com.revivelink.tailscale.TailscaleDevice
 import com.revivelink.tailscale.TailscaleParsers
 import com.revivelink.ui.theme.NeuAccentCoral
@@ -58,6 +60,7 @@ import com.revivelink.ui.theme.NeuSurfaceSunken
 import com.revivelink.ui.theme.NeuTextMuted
 import com.revivelink.ui.theme.NeuTextPrimary
 import com.revivelink.ui.theme.NeuTextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -75,9 +78,15 @@ fun TailscaleScreen(
     val sharedPrefs = remember { context.getSharedPreferences("AdbStrakerPrefs", android.content.Context.MODE_PRIVATE) }
     val client = remember { TailscaleClient() }
 
+    var unlocked by remember { mutableStateOf(sharedPrefs.getBoolean("ts_gate_unlocked", false)) }
+    var gatePassword by remember { mutableStateOf("") }
+    var gateError by remember { mutableStateOf<String?>(null) }
+    var autoRefreshTick by remember { mutableStateOf(0) }
+
     var apiKey by remember {
         mutableStateOf(sharedPrefs.getString("tailscale_api_key", "") ?: "")
     }
+
     var tailnet by remember {
         mutableStateOf(sharedPrefs.getString("tailscale_tailnet", "-") ?: "-")
     }
@@ -88,6 +97,45 @@ fun TailscaleScreen(
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var selectedDevice by remember { mutableStateOf<TailscaleDevice?>(null) }
+
+    suspend fun fetchDevicesInternal(silent: Boolean = false) {
+        if (!silent) isFetching = true
+        statusMessage = null
+        val result = client.fetchDevices(apiKey, tailnet)
+        isFetching = false
+        if (result.devices.isNotEmpty()) {
+            devices = result.devices
+            statusIsError = false
+            statusMessage = "${result.devices.size} dispositivo(s) no tailnet — atualizado automaticamente"
+            if (apiKey.isNotBlank()) {
+                sharedPrefs.edit()
+                    .putString("tailscale_api_key", apiKey.trim())
+                    .putString("tailscale_tailnet", tailnet.trim().ifBlank { "-" })
+                    .apply()
+            }
+        } else if (!silent) {
+            statusIsError = true
+            statusMessage = result.message ?: "Nenhum dispositivo retornado"
+        }
+    }
+
+    // Auto-fetch: configured natively — no manual step needed after the gate
+    LaunchedEffect(unlocked) {
+        if (unlocked && devices.isEmpty() && !isFetching) {
+            if (client.hasEmbeddedClient() || apiKey.isNotBlank()) {
+                fetchDevicesInternal()
+            }
+        }
+    }
+
+    // Auto-refresh every 60 s while the screen is open (live online/offline)
+    LaunchedEffect(unlocked, autoRefreshTick) {
+        if (unlocked && (client.hasEmbeddedClient() || apiKey.isNotBlank())) {
+            if (autoRefreshTick > 0) fetchDevicesInternal(silent = true)
+            delay(60_000L)
+            autoRefreshTick++
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -121,6 +169,65 @@ fun TailscaleScreen(
                 )
             }
         }
+
+        // ---- Chave de acesso (pedida apenas na primeira utilização) ----
+        if (!unlocked) {
+            NeumorphicCard(
+                cornerRadius = 20.dp,
+                shadowOffset = 4.dp,
+                shadowBlur = 8.dp,
+                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "CHAVE DE ACESSO",
+                    color = NeuTextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "A seção Tailscale é protegida: só o dono deste AdbStraker pode usá-la. Digite a chave de acesso uma única vez.",
+                    color = NeuTextSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                NeumorphicTextField(
+                    value = gatePassword,
+                    onValueChange = { gatePassword = it; gateError = null },
+                    placeholder = "chave de acesso",
+                    leadingIcon = Icons.Default.Key,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                gateError?.let { err ->
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(text = err, color = NeuAccentCoral, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                NeumorphicButton(
+                    onClick = {
+                        if (TailscaleGate.verify(gatePassword)) {
+                            unlocked = true
+                            sharedPrefs.edit().putBoolean("ts_gate_unlocked", true).apply()
+                            gatePassword = ""
+                        } else {
+                            gateError = "Chave incorreta. Tente novamente."
+                        }
+                    },
+                    isAccentCoral = true,
+                    cornerRadius = 14.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Text("Desbloquear", fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        } else {
+
 
         NeumorphicCard(
             cornerRadius = 20.dp,
@@ -198,24 +305,7 @@ fun TailscaleScreen(
                         statusMessage = "Chave inválida: use uma chave no formato tskey-api-…"
                         return@NeumorphicButton
                     }
-                    isFetching = true
-                    statusMessage = null
-                    coroutineScope.launch {
-                        val result = client.fetchDevices(apiKey, tailnet)
-                        isFetching = false
-                        if (result.devices.isNotEmpty()) {
-                            devices = result.devices
-                            statusIsError = false
-                            statusMessage = "${result.devices.size} dispositivos encontrados no tailnet"
-                            sharedPrefs.edit()
-                                .putString("tailscale_api_key", apiKey.trim())
-                                .putString("tailscale_tailnet", tailnet.trim().ifBlank { "-" })
-                                .apply()
-                        } else {
-                            statusIsError = true
-                            statusMessage = result.message ?: "Nenhum dispositivo retornado"
-                        }
-                    }
+                    coroutineScope.launch { fetchDevicesInternal() }
                 },
                 isAccentCoral = true,
                 enabled = !isFetching,
@@ -278,7 +368,12 @@ fun TailscaleScreen(
                                 maxLines = 1
                             )
                             Text(
-                                text = ip ?: "sem IP 100.x", // MagicDNS hostname if no IPv4
+                                text = buildString {
+                                    append(ip ?: "sem IP 100.x")
+                                    if (!device.online && device.lastSeen.isNotBlank()) {
+                                        append(" · visto em ${device.lastSeen.take(10)}")
+                                    }
+                                },
                                 color = NeuTextSecondary,
                                 fontSize = 11.sp
                             )
@@ -356,5 +451,6 @@ fun TailscaleScreen(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
+        }
     }
 }

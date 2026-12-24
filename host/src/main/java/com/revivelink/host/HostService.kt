@@ -28,8 +28,8 @@ class HostService : Service() {
     companion object {
         private const val TAG = "HostService"
         const val DISCOVERY_PORT = 45454
-        const val QUERY_PREFIX = "REVIVELINK_HOST_QUERY"
-        const val REPLY_PREFIX = "REVIVELINK_HOST_REPLY:v1:"
+        const val QUERY_PREFIX = "ADBSTRAKER_HOST_QUERY"
+        const val REPLY_PREFIX = "ADBSTRAKER_HOST_REPLY:v1:"
         private const val NOTIFICATION_CHANNEL_ID = "revivelink_host_channel"
         private const val NOTIFICATION_ID = 1001
 
@@ -51,8 +51,34 @@ class HostService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startGuardTimer()
         return START_STICKY
     }
+
+    /**
+     * Re-asserts the ADB settings every 5 minutes even if the controller never
+     * queries: wireless debugging stays on and the 7-day expiry stays disabled
+     * without any manual intervention.
+     */
+    private fun startGuardTimer() {
+        if (guardHandler == null) {
+            guardHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        }
+        guardRunnable?.let { guardHandler?.removeCallbacks(it) }
+        val runnable = object : Runnable {
+            override fun run() {
+                try {
+                    AdbAutoGuard.ensureAdbSettings(this@HostService)
+                } catch (_: Throwable) {}
+                guardHandler?.postDelayed(this, 5 * 60 * 1000L)
+            }
+        }
+        guardRunnable = runnable
+        guardHandler?.postDelayed(runnable, 5 * 60 * 1000L)
+    }
+
+    private var guardHandler: android.os.Handler? = null
+    private var guardRunnable: Runnable? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -175,6 +201,7 @@ class HostService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        guardRunnable?.let { guardHandler?.removeCallbacks(it) }
         try {
             socket?.close()
         } catch (_: Exception) {}

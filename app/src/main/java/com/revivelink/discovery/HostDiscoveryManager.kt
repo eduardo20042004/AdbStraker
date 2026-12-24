@@ -36,8 +36,8 @@ class HostDiscoveryManager(private val context: Context) {
     companion object {
         private const val TAG = "HostDiscovery"
         const val DISCOVERY_PORT = 45454
-        const val QUERY_PAYLOAD = "REVIVELINK_HOST_QUERY:v1"
-        const val REPLY_PREFIX = "REVIVELINK_HOST_REPLY:v1:"
+        const val QUERY_PAYLOAD = "ADBSTRAKER_HOST_QUERY:v1"
+        const val REPLY_PREFIX = "ADBSTRAKER_HOST_REPLY:v1:"
     }
 
     fun getNetworkStatus(): NetworkStatusInfo {

@@ -22,7 +22,9 @@ class AdbManager(private val context: Context) {
         private const val TAG = "AdbManager"
         const val DEFAULT_IP = "192.168.0.145"
         const val DEFAULT_PORT = 5555
-        const val REMOTE_SERVER_PATH = "/data/local/tmp/scrcpy-server.jar"
+        // Unique per-app path so different controller apps on the same target
+        // never interfere with each other (kill/push only touch OUR server).
+        const val REMOTE_SERVER_PATH = "/data/local/tmp/adbstraker-scrcpy-server.jar"
         const val ABSTRACT_SOCKET_NAME = "localabstract:scrcpy"
     }
 
@@ -132,7 +134,7 @@ class AdbManager(private val context: Context) {
             shellStream = null
 
             try {
-                currentDadb.shell("pkill -f com.genymobile.scrcpy.Server 2>/dev/null || true")
+                currentDadb.shell("pkill -f adbstraker-scrcpy-server.jar 2>/dev/null || true")
                 delay(120)
             } catch (e: Exception) {
                 Log.d(TAG, "Lingering scrcpy server cleanup: ${e.message}")

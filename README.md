@@ -10,7 +10,7 @@
 Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 
 [![Release](https://img.shields.io/github/v/release/eduardo20042004/AdbStraker?style=flat-square&color=18181B&label=release)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
-[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.2.0-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
+[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.3.0-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
 [![AdbStraker Helper](https://img.shields.io/badge/AdbStraker%20Helper-v1.1.0-22C55E?style=flat-square&logo=android&logoColor=white)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3B82F6?style=flat-square)](LICENSE)
 
@@ -19,11 +19,11 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 ---
 
 <div align="center">
-  <img src="public/screenshot_1.jpg" width="240" alt="Tela inicial"/>
+  <img src="public/screenshot_1.jpg" width="280" alt="Controle total — Wi-Fi, USB OTG, Tailscale e monitor em tempo real"/>
   &nbsp;&nbsp;
-  <img src="public/screenshot_2.jpg" width="240" alt="Tela de espelhamento"/>
+  <img src="public/screenshot_2.jpg" width="280" alt="Espelhamento com zoom e gravação MP4"/>
   &nbsp;&nbsp;
-  <img src="public/screenshot_3.jpg" width="240" alt="Pareamento Wi-Fi por QR"/>
+  <img src="public/screenshot_3.jpg" width="280" alt="Ficheiros, Helper embutido e identidade única"/>
 </div>
 
 ---
@@ -46,6 +46,9 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 - **Instalação do Helper por Wi-Fi** — o AdbStraker Helper está embutido no app: instale e configure no alvo pela rede, sem PC, pela aba Helper e APKs.
 - **Tailscale (acesso à distância)** — configure a chave da API uma única vez e conecte aos seus aparelhos pela Internet via endereços 100.x do tailnet.
 - **Controle invisível** — ligue/desligue o ecrã do aparelho alvo mantendo o controle total: as ações ficam invisíveis no alvo.
+- **Monitor em tempo real** — varredura a cada 30 s dos alvos salvos (online/offline ao vivo na tela inicial), **reconexão automática** quando o alvo volta a ficar online e auto-conexão ao abrir o app.
+- **Tailscale nativo** — cliente OAuth embutido no APK: as listas de dispositivos da sua conta carregam sozinhas (protegidas pela sua chave de acesso pessoal) e você conecta pelo IP 100.x.
+- **Identidade única no alvo** — servidor scrcpy e descoberta LAN com nomes exclusivos do AdbStraker (`adbstraker-scrcpy-server.jar`, UDP `ADBSTRAKER_*`): dois controladores nunca se atrapalham; o Helper reafirma a Depuração sem fio a cada 5 minutos.
 - **Checador de atualizações e guia rápido** — consulta o GitHub Releases (com fallback para redirecionamentos públicos em erros `HTTP 403/429` de rate limit) e inclui um guia rápido de 4 cartões no diálogo de informações.
 
 ## ⚙️ Presets de qualidade
@@ -96,15 +99,21 @@ Depois disso: ligue o hotspot do celular controlador (ou entre no mesmo Wi-Fi), 
 
 ### 4. Acesso pela Internet (Tailscale)
 
-Para controlar o celular quebrado **de qualquer lugar do mundo** (não só na rede local):
+O AdbStraker **v2.3.0** já vem com um cliente OAuth do Tailscale **embutido no APK** — não é preciso criar chave de API nenhuma:
 
-1. Instale o app **Tailscale** nos dois aparelhos e entre na mesma conta (VPN ativa nos dois).
-2. No alvo, ative a porta ADB uma única vez: `adb tcpip 5555` (via USB ou rede local).
-3. Crie uma chave de API em **login.tailscale.com/admin/settings/api**.
-4. No AdbStraker: **Menu → Tailscale (Acesso à Distância)** → cole a chave → **Buscar dispositivos**.
-5. Toque no aparelho alvo (IP 100.x) → **Conectar por Tailscale**.
+1. Abra **Menu → Tailscale (Acesso à Distância)**.
+2. Na primeira vez, digite a **chave de acesso pessoal** do app (somente o dono do AdbStraker pode usar esta seção).
+3. Pronto: os dispositivos da sua conta Tailscale aparecem e se atualizam sozinhos (online/offline a cada 60 s). Toque no alvo → **Conectar por Tailscale**.
 
-Configurado isso **uma vez**, o AdbStraker lista automaticamente todos os dispositivos da sua conta — nunca mais precisa refazer nada. A conexão usa o IP 100.x do tailnet por cima da VPN.
+**Requisitos:** app Tailscale instalado e conectado **nos dois aparelhos** (mesma conta) e a porta ADB 5555 ativada no alvo uma única vez. O status/listagem funciona com qualquer internet; o **controle remoto** em si exige o túnel do Tailscale ativo nos dois lados — é a criptografia WireGuard deles que encaminha o IP 100.x.
+
+#### Usando a SUA conta (para quem baixar o projeto)
+
+O cliente embutido é pessoal do autor e é protegido pela chave de acesso do app. Para usar com a **sua própria** conta Tailscale:
+
+1. Em `login.tailscale.com/admin/settings/api`, gere um **OAuth client** (escopo `devices:core:read`) ou uma **API key**.
+2. Se for compilar o app: crie um ficheiro `tailscale.properties` na raiz com `client_id=…` e `client_secret=…` (ou apenas use o campo de chave de API que já existe na tela do Tailscale no app).
+3. Os dispositivos da sua conta passam a ser listados e conectados normalmente.
 
 ### 5. Gerenciador de ficheiros e instalação remota
 
@@ -166,7 +175,7 @@ Baixe sempre a versão mais recente na página de [**Releases**](https://github.
 
 | Arquivo | App | Instalar em |
 | :-- | :-- | :-- |
-| `AdbStraker-v2.2.0.apk` | Controle/espelho (controlador) | Seu celular |
+| `AdbStraker-v2.3.0.apk` | Controle/espelho (controlador) | Seu celular |
 | `AdbStraker-Helper-v1.1.0.apk` | Companheiro headless | Celular com tela quebrada |
 
 ## 🙏 Créditos e licença
