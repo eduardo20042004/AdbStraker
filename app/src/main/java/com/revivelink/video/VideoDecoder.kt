@@ -57,6 +57,17 @@ class VideoDecoder(
     private var maxDim: Int = 2560
     private var hasReceivedInitialConfig = false
 
+    /**
+     * Optional sink invoked for every raw stream packet (config + samples)
+     * used by the client-side H264Recorder. The sink receives a COPY of the
+     * packet bytes (the feeder buffer is reused). Null by default = zero cost.
+     */
+    @Volatile
+    var rawPacketSink: ((data: ByteArray, size: Int, isConfig: Boolean, isKeyFrame: Boolean, ptsUs: Long) -> Unit)? = null
+
+    val currentMimeType: String?
+        get() = cachedMimeType
+
     fun start() {
         if (isRunning) return
         isRunning = true
@@ -260,6 +271,15 @@ class VideoDecoder(
                 val isConfig = (ptsAndFlags and FLAG_CONFIG) != 0L
                 val isKeyFrame = (ptsAndFlags and FLAG_KEY_FRAME) != 0L
                 val pts = if (isConfig) 0L else (ptsAndFlags and PTS_MASK)
+
+                val sink = rawPacketSink
+                if (sink != null) {
+                    try {
+                        val copy = ByteArray(packetSize)
+                        System.arraycopy(packetData, 0, copy, 0, packetSize)
+                        sink(copy, packetSize, isConfig, isKeyFrame, pts)
+                    } catch (_: Throwable) {}
+                }
 
                 if (isConfig) {
                     val configBytes = ByteArray(packetSize)

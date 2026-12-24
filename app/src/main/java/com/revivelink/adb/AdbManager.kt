@@ -236,15 +236,15 @@ class AdbManager(private val context: Context) {
             ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
 
         try {
-            AppLogBuffer.add(TAG, "Gravando tela por ${safeDuration}s...")
+            AppLogBuffer.add(TAG, "Gravando tela por ${safeDuration}s (screenrecord fallback)...")
             onProgress("Gravando ${safeDuration}s no dispositivo…")
 
-            val recResponse = currentDadb.shell("screenrecord --time-limit $safeDuration \"$remotePath\"")
-            if (recResponse.exitCode != 0) {
-                val errMsg = recResponse.allOutput.ifBlank { "screenrecord encerrou com código ${recResponse.exitCode}" }
-                AppLogBuffer.add(TAG, "Erro screenrecord: $errMsg", isError = true)
-                return@withContext Result.failure(IllegalStateException(errMsg))
-            }
+            // Use a non-blocking shell stream and wait past the duration instead of
+            // blocking shell(): dadb's read timeout (15 s) kills the whole multiplexed
+            // ADB connection when screenrecord stays silent for long periods.
+            val recStream = currentDadb.openShell("screenrecord --time-limit $safeDuration \"$remotePath\"")
+            delay((safeDuration + 3) * 1000L)
+            try { recStream.close() } catch (_: Exception) {}
 
             onProgress("Transferindo vídeo para armazenamento local…")
             outputFile.parentFile?.mkdirs()
@@ -417,6 +417,124 @@ class AdbManager(private val context: Context) {
             Result.success(applied)
         } catch (t: Throwable) {
             AppLogBuffer.add(TAG, "Erro ao configurar Helper: ${t.message}", isError = true)
+            Result.failure(t)
+        }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Remote file management (used by the target File Manager screen)
+    // ---------------------------------------------------------------------------
+
+    suspend fun runShellCommand(command: String): Result<String> = withContext(Dispatchers.IO) {
+        if (!FileListParser.isSafePath(command)) {
+            return@withContext Result.failure(IllegalArgumentException("Comando contém caracteres não permitidos."))
+        }
+        val currentDadb = dadb
+            ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
+        try {
+            val response = currentDadb.shell(command)
+            Result.success(response.allOutput)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun listRemoteDir(path: String): Result<List<FileListParser.FsEntry>> = withContext(Dispatchers.IO) {
+        val clean = path.trim()
+        if (!FileListParser.isSafePath(clean)) {
+            return@withContext Result.failure(IllegalArgumentException("Caminho inválido: caracteres não permitidos."))
+        }
+        val currentDadb = dadb
+            ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
+        try {
+            val response = currentDadb.shell("ls -lA \"$clean\" 2>/dev/null")
+            if (response.exitCode != 0 && response.allOutput.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Não foi possível listar $clean"))
+            }
+            val entries = FileListParser.parse(response.allOutput)
+            Result.success(entries)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun makeRemoteDir(path: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val clean = path.trim()
+        if (!FileListParser.isSafePath(clean) || clean == "/") {
+            return@withContext Result.failure(IllegalArgumentException("Caminho inválido para criar pasta."))
+        }
+        val currentDadb = dadb
+            ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
+        try {
+            val response = currentDadb.shell("mkdir -p \"$clean\"")
+            if (response.exitCode == 0) {
+                AppLogBuffer.add(TAG, "Pasta criada no alvo: $clean")
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException(response.allOutput.ifBlank { "mkdir falhou" }))
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun removeRemotePath(path: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val clean = path.trim()
+        val protectedRoots = listOf("/", "/data", "/data/local/tmp", "/sdcard", "/storage", "/system")
+        if (!FileListParser.isSafePath(clean) || clean in protectedRoots || clean.contains("..")) {
+            return@withContext Result.failure(IllegalArgumentException("Caminho protegido ou inválido."))
+        }
+        val currentDadb = dadb
+            ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
+        try {
+            val response = currentDadb.shell("rm -rf \"$clean\"")
+            if (response.exitCode == 0) {
+                AppLogBuffer.add(TAG, "Removido no alvo: $clean")
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException(response.allOutput.ifBlank { "rm falhou" }))
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun pushLocalFile(localFile: File, remotePath: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val clean = remotePath.trim()
+        if (!FileListParser.isSafePath(clean) || clean.endsWith("/")) {
+            return@withContext Result.failure(IllegalArgumentException("Caminho remoto inválido para envio."))
+        }
+        if (!localFile.exists() || localFile.length() == 0L) {
+            return@withContext Result.failure(IllegalArgumentException("Ficheiro local vazio ou inexistente."))
+        }
+        val currentDadb = dadb
+            ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
+        try {
+            currentDadb.push(localFile, clean, 420, System.currentTimeMillis())
+            AppLogBuffer.add(TAG, "Ficheiro enviado: ${localFile.name} → $clean")
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    suspend fun pullRemoteFile(remotePath: String, localFile: File): Result<File> = withContext(Dispatchers.IO) {
+        val clean = remotePath.trim()
+        if (!FileListParser.isSafePath(clean) || clean.endsWith("/")) {
+            return@withContext Result.failure(IllegalArgumentException("Caminho remoto inválido para download."))
+        }
+        val currentDadb = dadb
+            ?: return@withContext Result.failure(IllegalStateException("Dispositivo não conectado via ADB"))
+        try {
+            localFile.parentFile?.mkdirs()
+            currentDadb.pull(localFile, clean)
+            if (!localFile.exists() || localFile.length() == 0L) {
+                return@withContext Result.failure(IllegalStateException("Download veio vazio"))
+            }
+            AppLogBuffer.add(TAG, "Ficheiro baixado: $clean → ${localFile.name} (${localFile.length() / 1024} KB)")
+            Result.success(localFile)
+        } catch (t: Throwable) {
+            try { localFile.delete() } catch (_: Exception) {}
             Result.failure(t)
         }
     }

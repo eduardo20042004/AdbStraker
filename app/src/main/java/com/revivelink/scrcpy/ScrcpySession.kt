@@ -8,6 +8,7 @@ import com.revivelink.control.ScrcpyController
 import com.revivelink.data.AppLogBuffer
 import com.revivelink.service.MirroringService
 import com.revivelink.video.CoordinateTransformer
+import com.revivelink.video.H264Recorder
 import com.revivelink.video.VideoDecoder
 import dadb.AdbStream
 import kotlinx.coroutines.CoroutineScope
@@ -77,6 +78,7 @@ class ScrcpySession(
     private var videoDecoder: VideoDecoder? = null
     private var videoStream: AdbStream? = null
     private var controlStream: AdbStream? = null
+    private var h264Recorder: H264Recorder? = null
 
     private var connectJob: Job? = null
     private var reconnectJob: Job? = null
@@ -151,6 +153,30 @@ class ScrcpySession(
         }
     }
 
+    private fun isNetworkUnreachable(e: Throwable): Boolean {
+        val msg = (e.message ?: "") + " " + (e.cause?.message ?: "")
+        val markers = listOf(
+            "ENETUNREACH", "Network is unreachable", "EHOSTUNREACH",
+            "Host unreachable", "ENETDOWN", "Network is down", "ECONNREFUSED"
+        )
+        return markers.any { msg.contains(it, ignoreCase = true) }
+    }
+
+    private fun friendlyConnectionError(e: Throwable): String {
+        val raw = e.message ?: ""
+        return when {
+            raw.contains("Connection refused", ignoreCase = true) ->
+                "Conexão recusada: a Depuração sem fio está ativa em $lastHost:$lastPort?"
+            raw.contains("device unauthorized", ignoreCase = true) || raw.contains("auth", ignoreCase = true) ->
+                "Dispositivo não autorizado: toque em 'Permitir' na tela do aparelho alvo."
+            raw.contains("timeout", ignoreCase = true) || raw.contains("timed out", ignoreCase = true) ->
+                "Tempo esgotado: o aparelho alvo não respondeu em $lastHost:$lastPort (verifique a rede)."
+            isNetworkUnreachable(e) ->
+                "Rede indisponível: o aparelho alvo não está alcançável (Wi-Fi caiu, hotspot mudou ou o celular saiu da rede). Verifique a conexão de ambos e toque em INICIAR."
+            else -> raw.ifBlank { "Erro desconhecido de conexão" }
+        }
+    }
+
     fun connect(
         host: String,
         port: Int = AdbManager.DEFAULT_PORT,
@@ -182,15 +208,12 @@ class ScrcpySession(
             } catch (e: Throwable) {
                 if (!isActive || userRequestedDisconnect) return@launch
                 Log.e(TAG, "Connection failed", e)
-                val msg = when {
-                    e.message?.contains("Connection refused") == true ->
-                        "Conexão recusada: a Depuração sem fio está ativa em $host:$port?"
-                    e.message?.contains("device unauthorized") == true || e.message?.contains("auth") == true ->
-                        "Dispositivo não autorizado: toque em 'Permitir' na tela do aparelho alvo."
-                    else -> e.message ?: "Erro desconhecido de conexão"
-                }
+                val msg = friendlyConnectionError(e)
                 AppLogBuffer.add(TAG, msg, isError = true)
                 _state.value = SessionState.Error(msg)
+                if (autoReconnectEnabled && isNetworkUnreachable(e)) {
+                    scheduleAutoReconnect()
+                }
                 disconnectInternal(clearError = false)
             }
         }
@@ -473,6 +496,83 @@ class ScrcpySession(
         decoder.start()
     }
 
+    /**
+     * Inicia a gravação contínua do stream de vídeo no CONTROLADOR (MediaMuxer MP4).
+     * Não usa `screenrecord` no alvo — evita o timeout de leitura do shell ADB que
+     * derrubava a conexão inteira ("Falha ao gravar/baixar: null" + "Broken pipe").
+     */
+    fun startRecording(outputFile: File): Result<Unit> {
+        val decoder = videoDecoder
+        if (decoder == null || !isSessionAlive()) {
+            return Result.failure(IllegalStateException("Conecte ao dispositivo antes de gravar"))
+        }
+        if (_isRecording.value) {
+            return Result.failure(IllegalStateException("Já existe uma gravação em andamento"))
+        }
+        val mime = decoder.currentMimeType ?: android.media.MediaFormat.MIMETYPE_VIDEO_AVC
+        val recorder = H264Recorder(outputFile, mime, scrcpyVideoWidth, scrcpyVideoHeight)
+        return try {
+            recorderInitialized(decoder, recorder)
+            _isRecording.value = true
+            _recordingStatus.value = "Gravando…"
+            AppLogBuffer.add(TAG, "Gravação iniciada (stream → ${outputFile.name})")
+            Result.success(Unit)
+        } catch (t: Throwable) {
+            decoder.rawPacketSink = null
+            h264Recorder = null
+            AppLogBuffer.add(TAG, "Falha ao iniciar gravação: ${t.message}", isError = true)
+            Result.failure(t)
+        }
+    }
+
+    private fun recorderInitialized(decoder: VideoDecoder, recorder: H264Recorder) {
+        h264Recorder = recorder
+        decoder.rawPacketSink = { data, size, isConfig, isKeyFrame, ptsUs ->
+            if (isConfig) {
+                if (!recorder.isCapturing) {
+                    try {
+                        recorder.start(data.copyOf(size))
+                    } catch (t: Throwable) {
+                        AppLogBuffer.add(TAG, "Falha ao preparar muxer: ${t.message}", isError = true)
+                    }
+                }
+            } else {
+                recorder.writeSample(data, size, ptsUs, isKeyFrame)
+            }
+        }
+    }
+
+    /** Finaliza a gravação atual e devolve o ficheiro MP4 gerado. */
+    suspend fun stopRecording(): Result<File> {
+        val recorder = h264Recorder
+            ?: return Result.failure(IllegalStateException("Nenhuma gravação em andamento"))
+        val decoder = videoDecoder
+        decoder?.rawPacketSink = null
+        h264Recorder = null
+        _isRecording.value = false
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val ok = try {
+                recorder.finalizeAndValidate()
+            } catch (t: Throwable) {
+                AppLogBuffer.add(TAG, "Erro ao finalizar gravação: ${t.message}", isError = true)
+                false
+            }
+            if (ok) {
+                _recordingStatus.value = "Salvo: ${recorder.outputFile.name}"
+                AppLogBuffer.add(TAG, "Gravação salva: ${recorder.outputFile.name} (${recorder.outputFile.length() / 1024} KB)")
+                Result.success(recorder.outputFile)
+            } else {
+                try { recorder.outputFile.delete() } catch (_: Exception) {}
+                _recordingStatus.value = "Gravação vazia"
+                Result.failure(IllegalStateException("Nenhum quadro foi gravado (stream inativo?)"))
+            }
+        }
+    }
+
+    /**
+     * Gravação temporizada compatível com o diálogo de ações: grava [durationSeconds]
+     * usando o próprio stream H.264 recebido e finaliza automaticamente.
+     */
     suspend fun recordScreen(
         durationSeconds: Int,
         outputFile: File,
@@ -481,22 +581,18 @@ class ScrcpySession(
         if (_isRecording.value) {
             return Result.failure(IllegalStateException("Já existe uma gravação em andamento"))
         }
-        _isRecording.value = true
-        _recordingStatus.value = "Preparando gravação de ${durationSeconds}s…"
-        return try {
-            val result = adbManager.recordScreenAndPull(
-                durationSeconds = durationSeconds,
-                outputFile = outputFile,
-                onProgress = { msg ->
-                    _recordingStatus.value = msg
-                    onStatus(msg)
-                }
-            )
-            _recordingStatus.value = if (result.isSuccess) "Salvo: ${outputFile.name}" else result.exceptionOrNull()?.message
-            result
-        } finally {
-            _isRecording.value = false
+        val safeDuration = durationSeconds.coerceIn(5, 600)
+        _recordingStatus.value = "Preparando gravação de ${safeDuration}s…"
+        val startRes = startRecording(outputFile)
+        if (startRes.isFailure) {
+            val err = startRes.exceptionOrNull() ?: IllegalStateException("Falha ao iniciar gravação")
+            _recordingStatus.value = err.message
+            onStatus(err.message ?: "Falha ao iniciar gravação")
+            return Result.failure(err)
         }
+        onStatus("Gravando ${safeDuration}s no stream…")
+        delay(safeDuration * 1000L)
+        return stopRecording()
     }
 
     suspend fun captureScreenshot(outputFile: File): Result<File> {
@@ -550,6 +646,13 @@ class ScrcpySession(
         }
         _fps.value = 0
         _droppedFrames.value = 0
+
+        // Abort any in-flight client-side recording when the session dies
+        try {
+            h264Recorder?.stop()
+        } catch (_: Exception) {}
+        h264Recorder = null
+        _isRecording.value = false
 
         try {
             controller?.close()

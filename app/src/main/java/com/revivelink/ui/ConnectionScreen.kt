@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -110,7 +111,8 @@ private enum class HomeSubScreen {
     COMPANION,
     RECORDINGS,
     SECURITY,
-    SETTINGS
+    SETTINGS,
+    TAILSCALE
 }
 
 @Composable
@@ -206,11 +208,17 @@ fun ConnectionScreen(
         }
         val json = org.json.JSONObject()
         newNames.forEach { (k, v) -> json.put(k, v) }
+        val portsRaw = sharedPrefs.getString("device_ports_by_ip", "{}") ?: "{}"
+        val ports = try { org.json.JSONObject(portsRaw) } catch (_: Throwable) { org.json.JSONObject() }
+        ports.put(ip, port)
+        val portsJson = org.json.JSONObject()
+        ports.keys().forEach { key -> portsJson.put(key, ports.optInt(key, 5555)) }
         sharedPrefs.edit()
             .putString("last_used_ip", ip)
             .putString("last_used_port", port.toString())
             .putStringSet("saved_ips", newSet)
             .putString("device_names_by_ip", json.toString())
+            .putString("device_ports_by_ip", portsJson.toString())
             .apply()
         savedIps = newSet.toList()
         deviceNamesByIp = newNames.toMap()
@@ -325,6 +333,15 @@ fun ConnectionScreen(
                 },
                 onBack = { activeSubScreen = HomeSubScreen.NONE }
             )
+            HomeSubScreen.TAILSCALE -> TailscaleScreen(
+                onConnect = { tsIp, tsPort, tsName ->
+                    activeSubScreen = HomeSubScreen.NONE
+                    targetInput = "$tsIp:$tsPort"
+                    saveKnownTarget(tsIp, tsPort, tsName)
+                    onConnect(tsIp, tsPort, selectedPreset, turnScreenOffOnConnect, false, false)
+                },
+                onBack = { activeSubScreen = HomeSubScreen.NONE }
+            )
             HomeSubScreen.NONE -> Unit
         }
         return
@@ -339,6 +356,15 @@ fun ConnectionScreen(
     }
 
     // Build unified device cards list (connected first, then discovered, then saved)
+    val devicePortsByIp = remember(savedIps, deviceNamesByIp) {
+        val raw = sharedPrefs.getString("device_ports_by_ip", "{}") ?: "{}"
+        val map = mutableMapOf<String, Int>()
+        try {
+            val obj = org.json.JSONObject(raw)
+            obj.keys().forEach { key -> map[key] = obj.optInt(key, 5555) }
+        } catch (_: Throwable) {}
+        map.toMap()
+    }
     val deviceItems = remember(connectedDevices, discoveredHosts, savedIps, deviceNamesByIp) {
         val result = mutableListOf<TargetActionInfo>()
         val seenKeys = mutableSetOf<String>()
@@ -374,8 +400,9 @@ fun ConnectionScreen(
             }
         }
 
+        val portsByIp = devicePortsByIp
         savedIps.forEach { ip ->
-            val defaultPort = sharedPrefs.getString("last_used_port", "5555")?.toIntOrNull() ?: 5555
+            val defaultPort = portsByIp[ip] ?: (sharedPrefs.getString("last_used_port", "5555")?.toIntOrNull() ?: 5555)
             val key = "$ip:$defaultPort"
             if (seenKeys.add(key) && seenKeys.none { it.startsWith("$ip:") }) {
                 result.add(
@@ -514,6 +541,18 @@ fun ConnectionScreen(
                         onClick = {
                             coroutineScope.launch { drawerState.close() }
                             activeSubScreen = HomeSubScreen.DISCOVERY
+                        }
+                    )
+
+                    DrawerMenuCard(
+                        icon = Icons.Default.Language,
+                        title = "Tailscale (Acesso à Distância)",
+                        subtitle = "Conecte pela Internet aos seus tailnets",
+                        isActive = false,
+                        iconTint = NeuCyanLive,
+                        onClick = {
+                            coroutineScope.launch { drawerState.close() }
+                            activeSubScreen = HomeSubScreen.TAILSCALE
                         }
                     )
 

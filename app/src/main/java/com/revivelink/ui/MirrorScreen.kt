@@ -3,6 +3,7 @@ package com.revivelink.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PlayArrow
@@ -71,8 +73,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -140,6 +144,7 @@ fun MirrorScreen(
     var showDeviceSwitcher by remember { mutableStateOf(false) }
     var isViewOnly by remember(deviceId, initialViewOnly) { mutableStateOf(initialViewOnly) }
     var isPhysicalScreenOff by remember(deviceId) { mutableStateOf(initialScreenOff) }
+    var showFileManager by remember { mutableStateOf(false) }
     var selectedCapPx by remember(deviceId) {
         val saved = sharedPrefs.getInt("preferred_cap_px", preset.maxSize)
         mutableIntStateOf(if (saved in listOf(720, 1280, 1920)) saved else preset.maxSize.coerceIn(720, 1920))
@@ -194,6 +199,50 @@ fun MirrorScreen(
         state.width.toFloat() / state.height.toFloat()
     } else {
         9f / 19.5f
+    }
+
+    // ---- Video viewport zoom / fill controls ----
+    var scaleMode by remember(deviceId) { mutableStateOf(VideoScaleMode.FIT) }
+    var videoTransform by remember(deviceId) { mutableStateOf(VideoTransform()) }
+    var viewportSize by remember { mutableStateOf(android.util.Size(0, 0)) }
+    var videoSurfaceView by remember { mutableStateOf<SurfaceView?>(null) }
+
+    fun applyVideoTransform() {
+        val view = videoSurfaceView ?: return
+        val lw = view.width.toFloat()
+        val lh = view.height.toFloat()
+        if (lw < 1f || lh < 1f) return
+        val vpW = viewportSize.width.toFloat()
+        val vpH = viewportSize.height.toFloat()
+        if (vpW < 1f || vpH < 1f) return
+        view.pivotX = lw / 2f
+        view.pivotY = lh / 2f
+        val zoom = videoTransform.zoom.coerceIn(1f, 6f)
+        when (scaleMode) {
+            VideoScaleMode.FIT -> {
+                view.scaleX = zoom
+                view.scaleY = zoom
+            }
+            VideoScaleMode.FILL -> {
+                val base = maxOf(vpW / lw, vpH / lh)
+                view.scaleX = base * zoom
+                view.scaleY = base * zoom
+            }
+            VideoScaleMode.STRETCH -> {
+                view.scaleX = (vpW / lw) * zoom
+                view.scaleY = (vpH / lh) * zoom
+            }
+        }
+        val scaledW = lw * view.scaleX
+        val scaledH = lh * view.scaleY
+        val maxX = maxOf(0f, (scaledW - vpW) / 2f)
+        val maxY = maxOf(0f, (scaledH - vpH) / 2f)
+        view.translationX = videoTransform.panX.coerceIn(-maxX, maxX)
+        view.translationY = videoTransform.panY.coerceIn(-maxY, maxY)
+    }
+
+    androidx.compose.runtime.LaunchedEffect(scaleMode, videoTransform, videoRatio, isConnected) {
+        applyVideoTransform()
     }
 
     Column(
@@ -252,6 +301,21 @@ fun MirrorScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                NeumorphicIconButton(
+                    onClick = {
+                        if (session.adbManager.isConnected) {
+                            showFileManager = true
+                        } else {
+                            Toast.makeText(context, "Conecte ao dispositivo para gerir ficheiros", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    icon = Icons.Default.FolderOpen,
+                    contentDescription = "Ficheiros do alvo",
+                    isCircle = true,
+                    visualSize = 36.dp,
+                    iconSize = 18.dp,
+                    modifier = Modifier.testTag("mirror_files_button")
+                )
                 NeumorphicIconButton(
                     onClick = onAddDevice,
                     icon = Icons.Default.Add,
@@ -446,9 +510,11 @@ fun MirrorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .onSizeChanged { viewportSize = android.util.Size(it.width, it.height) }
                 .neumorphicSunken(cornerRadius = 18.dp, backgroundColor = NeuSurfaceSunken)
                 .border(1.dp, NeuBorderSoft, RoundedCornerShape(18.dp))
-                .padding(8.dp),
+                .padding(8.dp)
+                .clipToBounds(),
             contentAlignment = Alignment.Center
         ) {
             // Subtle viewfinder corner brackets
@@ -479,9 +545,11 @@ fun MirrorScreen(
                         SurfaceView(ctx).apply {
                             isClickable = true
                             isFocusable = true
+                            videoSurfaceView = this
 
                             holder.addCallback(object : SurfaceHolder.Callback {
                                 override fun surfaceCreated(holder: SurfaceHolder) {
+                                    post { applyVideoTransform() }
                                     if (session.isSessionAlive()) {
                                         session.onSurfaceRestored(holder.surface)
                                     } else {
@@ -522,8 +590,69 @@ fun MirrorScreen(
                             var lastMoveTimestamp = 0L
                             val moveThrottleMs = 8L
 
+                            // Pinch-zoom / pan / double-tap state (2-finger gestures
+                            // never reach the target; 1-finger always controls)
+                            var pinchStartSpan = 0f
+                            var pinchStartZoom = 1f
+                            var pinchStartPanX = 0f
+                            var pinchStartPanY = 0f
+                            var pinchStartCx = 0f
+                            var pinchStartCy = 0f
+                            var lastDoubleTapTime = 0L
+
+                            fun spanOf(event: MotionEvent): Float {
+                                val dx = event.getX(0) - event.getX(1)
+                                val dy = event.getY(0) - event.getY(1)
+                                return kotlin.math.sqrt(dx * dx + dy * dy)
+                            }
+
                             setOnTouchListener { v, event ->
                                 if (isViewOnly) return@setOnTouchListener false
+
+                                // Double-tap toggles FIT <-> FILL (reset zoom)
+                                if (event.actionMasked == MotionEvent.ACTION_DOWN && event.pointerCount == 1) {
+                                    val now = android.os.SystemClock.uptimeMillis()
+                                    if (now - lastDoubleTapTime < 320L) {
+                                        lastDoubleTapTime = 0L
+                                        if (videoTransform.zoom > 1.01f || scaleMode != VideoScaleMode.FIT) {
+                                            scaleMode = VideoScaleMode.FIT
+                                        } else {
+                                            scaleMode = VideoScaleMode.FILL
+                                        }
+                                        videoTransform = VideoTransform()
+                                        applyVideoTransform()
+                                        return@setOnTouchListener true
+                                    }
+                                    lastDoubleTapTime = now
+                                }
+
+                                // Two fingers = pinch zoom + pan (local only)
+                                if (event.pointerCount >= 2) {
+                                    when (event.actionMasked) {
+                                        MotionEvent.ACTION_POINTER_DOWN -> {
+                                            pinchStartSpan = spanOf(event).coerceAtLeast(1f)
+                                            pinchStartZoom = videoTransform.zoom
+                                            pinchStartPanX = videoTransform.panX
+                                            pinchStartPanY = videoTransform.panY
+                                            pinchStartCx = (event.getX(0) + event.getX(1)) / 2f
+                                            pinchStartCy = (event.getY(0) + event.getY(1)) / 2f
+                                        }
+                                        MotionEvent.ACTION_MOVE -> {
+                                            val span = spanOf(event).coerceAtLeast(1f)
+                                            val newZoom = (pinchStartZoom * (span / pinchStartSpan)).coerceIn(1f, 6f)
+                                            val cx = (event.getX(0) + event.getX(1)) / 2f
+                                            val cy = (event.getY(0) + event.getY(1)) / 2f
+                                            videoTransform = VideoTransform(
+                                                zoom = newZoom,
+                                                panX = pinchStartPanX + (cx - pinchStartCx),
+                                                panY = pinchStartPanY + (cy - pinchStartCy)
+                                            )
+                                            applyVideoTransform()
+                                        }
+                                    }
+                                    return@setOnTouchListener true
+                                }
+
                                 val ctrl = session.controller
                                 val videoW = session.scrcpyVideoWidth
                                 val videoH = session.scrcpyVideoHeight
@@ -681,7 +810,45 @@ fun MirrorScreen(
             }
         }
 
-        // 7. Barra rápida de TECLAS
+        // 7. Seletor ESCALA (expandir/preencher/esticar) + zoom por pinça
+        ControlLabeledRow(label = "ESCALA") {
+            listOf(
+                VideoScaleMode.FIT to "Ajustar",
+                VideoScaleMode.FILL to "Preencher",
+                VideoScaleMode.STRETCH to "Esticar"
+            ).forEach { (mode, label) ->
+                NeumorphicButton(
+                    onClick = {
+                        scaleMode = mode
+                        videoTransform = VideoTransform()
+                        applyVideoTransform()
+                    },
+                    isOutlinedCoral = scaleMode == mode,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .testTag("scale_${mode.name.lowercase()}_button")
+                ) {
+                    Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            NeumorphicIconButton(
+                onClick = {
+                    scaleMode = VideoScaleMode.FIT
+                    videoTransform = VideoTransform()
+                    applyVideoTransform()
+                },
+                icon = Icons.Default.Close,
+                contentDescription = "Redefinir zoom",
+                visualSize = 38.dp,
+                iconSize = 16.dp,
+                cornerRadius = 11.dp
+            )
+        }
+
+        // 8. Barra rápida de TECLAS
         ControlLabeledRow(label = "TECLAS") {
             NeumorphicIconButton(
                 onClick = { session.controller?.sendPower() },
@@ -759,22 +926,29 @@ fun MirrorScreen(
             )
             NeumorphicIconButton(
                 onClick = {
-                    if (!isConnected || isRecording) return@NeumorphicIconButton
-                    val duration = sharedPrefs.getInt("default_record_seconds", 30)
+                    if (!isConnected) return@NeumorphicIconButton
                     coroutineScope.launch {
-                        val file = recordingRepository.createVideoFile(deviceTitle)
-                        Toast.makeText(context, "Gravando ${duration}s…", Toast.LENGTH_SHORT).show()
-                        val res = session.recordScreen(duration, file)
-                        res.onSuccess {
-                            Toast.makeText(context, "Salvo em Vídeos e Capturas", Toast.LENGTH_SHORT).show()
-                        }.onFailure { err ->
-                            Toast.makeText(context, "Falha ao gravar: ${err.message}", Toast.LENGTH_SHORT).show()
+                        if (isRecording) {
+                            val res = session.stopRecording()
+                            res.onSuccess { file ->
+                                Toast.makeText(context, "Gravação salva: ${file.name}", Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Falha ao finalizar: ${err.message}", Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            val file = recordingRepository.createVideoFile(deviceTitle)
+                            val res = session.startRecording(file)
+                            res.onSuccess {
+                                Toast.makeText(context, "Gravando o stream… toque no botão novamente para PARAR", Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Falha ao gravar: ${err.message}", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 },
-                enabled = isConnected && !isRecording,
-                icon = Icons.Default.Videocam,
-                contentDescription = "Gravar vídeo e baixar",
+                enabled = isConnected,
+                icon = if (isRecording) Icons.Default.Stop else Icons.Default.Videocam,
+                contentDescription = if (isRecording) "Parar gravação" else "Gravar vídeo (stream)",
                 isActive = isRecording,
                 activeColor = NeuAccentCoral,
                 tint = NeuAccentCoral,
@@ -868,6 +1042,21 @@ fun MirrorScreen(
             )
         }
     }
+
+    // Overlay: gerenciador de ficheiros do dispositivo alvo (só com sessão ativa)
+    if (showFileManager && session.adbManager.isConnected) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(NeuBackground)
+        ) {
+            FileManagerScreen(
+                adbManager = session.adbManager,
+                deviceName = deviceTitle,
+                onClose = { showFileManager = false }
+            )
+        }
+    }
 }
 
 @Composable
@@ -891,3 +1080,14 @@ private fun ControlLabeledRow(
         content()
     }
 }
+
+/** Como o vídeo se ajusta ao viewport do controlador. */
+private enum class VideoScaleMode { FIT, FILL, STRETCH }
+
+/** Zoom manual (pinça) + deslocamento, aplicados sobre o modo de escala. */
+private data class VideoTransform(
+    val zoom: Float = 1f,
+    val panX: Float = 0f,
+    val panY: Float = 0f
+)
+
