@@ -19,8 +19,17 @@ android {
         applicationId = "com.revivelink.host"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
+
+        // Endpoint do AdbStraker Relay (mesmo arquivo gitignored do app)
+        val vpsProps = Properties()
+        val vpFile = rootProject.file("vps.properties")
+        if (vpFile.exists()) {
+            vpsProps.load(vpFile.inputStream())
+        }
+        buildConfigField("String", "VPS_RELAY_URL", "\"${vpsProps.getProperty("relay_url", "")}\"")
+        buildConfigField("String", "VPS_RELAY_TOKEN", "\"${vpsProps.getProperty("relay_token", "")}\"")
     }
 
     signingConfigs {
@@ -51,6 +60,9 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+    buildFeatures {
+        buildConfig = true
     }
 }
 

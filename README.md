@@ -4,14 +4,14 @@
 
 # AdbStraker
 
-**Espelhamento de tela e controle remoto Android → Android via Wi-Fi ou USB-C OTG.**
+**Espelhamento de tela e controle remoto Android → Android via Wi-Fi, USB-C OTG ou VPS.**
 **Cliente nativo do Scrcpy v4.1 para Android — sem PC e sem root.**
 
 Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 
 [![Release](https://img.shields.io/github/v/release/eduardo20042004/AdbStraker?style=flat-square&color=18181B&label=release)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
-[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.4.0-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
-[![AdbStraker Helper](https://img.shields.io/badge/AdbStraker%20Helper-v1.2.0-22C55E?style=flat-square&logo=android&logoColor=white)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
+[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.4.2-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
+[![AdbStraker Helper](https://img.shields.io/badge/AdbStraker%20Helper-v1.3.0-22C55E?style=flat-square&logo=android&logoColor=white)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3B82F6?style=flat-square)](LICENSE)
 
 </div>
@@ -19,7 +19,7 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 ---
 
 <div align="center">
-  <img src="public/screenshot_1.jpg" width="280" alt="Controle total — Wi-Fi, USB OTG, Tailscale e monitor em tempo real"/>
+  <img src="public/screenshot_1.jpg" width="280" alt="Controle total — Wi-Fi, USB OTG, VPS e monitor em tempo real"/>
   &nbsp;&nbsp;
   <img src="public/screenshot_2.jpg" width="280" alt="Espelhamento com zoom e gravação MP4"/>
   &nbsp;&nbsp;
@@ -30,33 +30,33 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 
 ## 📖 O que é
 
-**AdbStraker** é um cliente open-source do **scrcpy** que roda **no próprio Android**: visualize e controle outro celular (por exemplo, um aparelho com tela quebrada ou sem resposta) direto do seu smartphone, pela rede local Wi-Fi ou por um cabo USB-C OTG. Todo o tráfego fica na rede local ou no cabo — **sem nuvem, sem conta, sem telemetria**.
+**AdbStraker** é um cliente open-source do **scrcpy** que roda **no próprio Android**: visualize e controle outro celular (por exemplo, um aparelho com tela quebrada ou sem resposta) direto do seu smartphone — pela rede local Wi-Fi, por um cabo USB-C OTG **ou pela Internet através de uma VPS** (relé InstaBox). O tráfego local fica na sua rede ou no cabo; a longa distância passa por **sua própria máquina na nuvem**.
 
 ## ✨ Funcionalidades
 
-- **Modos Wi-Fi e USB-C OTG** — conexão por Wi-Fi/hotspot local (ADB TCP/IP) ou por cabo direto com uma ponte ADB em loopback em memória (`TCP_NODELAY`, buffers de 256 KB, buffers de pacote reutilizáveis).
-- **Pareamento sem fio Android 11+** — pareie via QR code ou código de 6 dígitos com mDNS (`_adb-tls-pairing._tcp` / `_adb-tls-connect._tcp`). O AdbStraker **não precisa de permissão de câmera**.
-- **Troca quente entre múltiplos dispositivos** — mantenha vários dispositivos Wi-Fi conectados em segundo plano e alterne em tela cheia com um toque no HUD superior (`● Device ▾`) ou na faixa `ACTIVE` da tela inicial. Apenas o dispositivo visível roda um decodificador `MediaCodec`.
-- **App companheiro AdbStraker Helper** — APK leve (~849 KB, pacote `com.revivelink.host`) para aparelhos com tela quebrada: responde a consultas UDP de descoberta sob demanda e inclui um guard opcional `WRITE_SECURE_SETTINGS` para desativar o timeout de 7 dias da chave ADB e manter a Depuração Wi-Fi ligada.
+- **Modos Wi-Fi, USB-C OTG e VPS** — conexão por Wi-Fi/hotspot local (ADB TCP/IP), por cabo direto com ponte ADB em loopback em memória, ou à distância pelo **AdbStraker Relay** hospedado na sua máquina InstaBox.
+- **Acesso à distância via VPS (InstaBox)** — aba **VPS** na tela inicial: mostra a máquina (`NO AR` / `EM PAUSA`), tem botão **INICIAR** para acordá-la pela API oficial e lista os aparelhos conectados ao relé em tempo real (livre/em uso), com um toque para conectar.
+- **Máquina sempre acordada durante o uso** — o app renova automaticamente o *activity lease* da InstaBox a cada 25 s de sessão (impede a auto-pausa de 30 min); ao terminar, a máquina volta a pausar sozinha.
+- **Helper embutido no APK** — o **AdbStraker Helper v1.3.0** agora vive DENTRO do AdbStraker (`assets/adbstraker-helper.apk`): instale no alvo via USB OTG ou Wi-Fi com um toque, **sem baixar nada** (Menu → Helper e APKs). Também continua disponível como APK separado.
+- **Helper conectado à distância** — o Helper agora fala com o AdbStraker Relay (WebSocket, TLS): registra o aparelho pelo ANDROID_ID e, quando um controlador pareia, faz o pipe do ADB (`127.0.0.1:5555`) até a VPS com reconexão automática.
+- **ID do alvo capturado na instalação** — ao instalar o Helper (USB/Wi-Fi), o app lê o `android_id` do aparelho e o associa ao alvo — é a identidade usada pelo relé.
+- **Pareamento sem fio Android 11+** — pareie via QR code ou código de 6 dígitos com mDNS. O AdbStraker **não precisa de permissão de câmera**.
+- **Troca quente entre múltiplos dispositivos** — mantenha vários dispositivos Wi-Fi conectados em segundo plano e alterne em tela cheia com um toque. Apenas o dispositivo visível roda um decodificador `MediaCodec`.
 - **Pipeline de vídeo por hardware** — decodificação H.264/H.265 com `MediaCodec` (`KEY_LOW_LATENCY`) renderizando direto numa `SurfaceView`.
-- **Controles completos** — toque multi-touch encaminhado, trava de retrato, ligar/desligar display físico, sincronização bidirecional de clipboard, HUD superior fino com FPS em tabular, dock inferior separado (`Power`, `Display Off/On`, `Back`, `Home`, `Recents`) e botão flutuante de ocultar/mostrar.
-- **Zoom e modos de tela** — pinça para zoom (1x–6x), duplo toque para alternar, e modos **Ajustar / Preencher / Esticar** para usar o viewport inteiro do controlador.
-- **Gravação MP4 no controlador** — grava o próprio stream H.264/H.265 em MP4 (sem `screenrecord`, sem quebrar a conexão) e captura PNG da tela do alvo.
-- **Gerenciador de ficheiros do alvo** — navegue, envie, baixe, crie pastas, remova e instale APKs direto do celular controlador (aba Ficheiros na tela de espelhamento).
-- **Instalação do Helper por Wi-Fi** — o AdbStraker Helper está embutido no app: instale e configure no alvo pela rede, sem PC, pela aba Helper e APKs.
-- **Tailscale (acesso à distância)** — configure a chave da API uma única vez e conecte aos seus aparelhos pela Internet via endereços 100.x do tailnet.
-- **Controle invisível** — ligue/desligue o ecrã do aparelho alvo mantendo o controle total: as ações ficam invisíveis no alvo.
-- **Monitor em tempo real** — varredura a cada 30 s dos alvos salvos (online/offline ao vivo na tela inicial), **reconexão automática** quando o alvo volta a ficar online e auto-conexão ao abrir o app.
-- **Tailscale nativo** — cliente OAuth embutido no APK: as listas de dispositivos da sua conta carregam sozinhas (protegidas pela sua chave de acesso pessoal) e você conecta pelo IP 100.x.
-- **Tela cheia de verdade** — o vídeo expande por TODA a tela do controlador (sem barras nem moldura): botão ⛶ ou duplo toque; controles de bloqueio/visor flutuam por cima.
-- **Só Assistir (bloqueio)** — trava seus toques no controlador para nada ser clicado por acidente; indicador visível e alternância pelo cadeado no topo.
-- **Assistente Tailscale** — ao conectar por 100.x, o app abre o Tailscale sozinho e espera o túnel subir (até 45 s) antes de conectar; no alvo, o Helper define o Tailscale como **VPN Sempre Ativa** — o túnel sobe no boot sem tocar na tela quebrada.
-- **Identidade única no alvo** — servidor scrcpy e descoberta LAN com nomes exclusivos do AdbStraker (`adbstraker-scrcpy-server.jar`, UDP `ADBSTRAKER_*`): dois controladores nunca se atrapalham; o Helper reafirma a Depuração sem fio a cada 5 minutos.
-- **Checador de atualizações e guia rápido** — consulta o GitHub Releases (com fallback para redirecionamentos públicos em erros `HTTP 403/429` de rate limit) e inclui um guia rápido de 4 cartões no diálogo de informações.
+- **Controles completos** — toque multi-touch encaminhado, trava de retrato, ligar/desligar display físico, sincronização bidirecional de clipboard, HUD superior fino com FPS, dock inferior (`Power`, `Display Off/On`, `Back`, `Home`, `Recents`) e botão flutuante de ocultar/mostrar.
+- **Zoom e modos de tela** — pinça para zoom (1x–6x), duplo toque para alternar, e modos **Ajustar / Preencher / Esticar**.
+- **Gravação MP4 no controlador** — grava o stream H.264/H.265 em MP4 e captura PNG da tela do alvo.
+- **Gerenciador de ficheiros do alvo** — navegue, envie, baixe, crie pastas, remova e instale APKs direto do controlador.
+- **Controles combináveis de privacidade/anti-toque** — os três são independentes e podem ficar ativos ao mesmo tempo:
+  - **Apenas ver** — trava os SEUS toques no controlador (nada é enviado ao alvo);
+  - **Escudo anti-toque** — além de travar os toques, cobre o vídeo com uma cortina no controlador (anti-toque acidental); botão REMOVER ESCUDO na própria cortina;
+  - **Lua (visor apagado)** — desliga o visor do ALVO: nada se vê do que está sendo feito lá.
+- **Monitor em tempo real** — varredura a cada 30 s dos alvos salvos (online/offline na tela inicial), **reconexão automática** e auto-conexão ao abrir o app.
+- **Tela cheia de verdade** — o vídeo expande por TODA a tela do controlador (botão ⛶ ou duplo toque).
+- **Identidade única no alvo** — nomes exclusivos do AdbStraker (`adbstraker-scrcpy-server.jar`, UDP `ADBSTRAKER_*`): dois controladores nunca se atrapalham.
+- **Checador de atualizações e guia rápido** — consulta o GitHub Releases e inclui um guia rápido no diálogo de informações.
 
 ## ⚙️ Presets de qualidade
-
-Os valores abaixo correspondem exatamente aos de [ConnectionModels.kt](app/src/main/java/com/revivelink/ui/ConnectionModels.kt):
 
 | Preset | Max Size | Bitrate | Max FPS | Perfil |
 | :--- | :---: | :---: | :---: | :--- |
@@ -70,9 +70,9 @@ Os valores abaixo correspondem exatamente aos de [ConnectionModels.kt](app/src/m
 ### 1. Wi-Fi (pareamento Android 11+)
 
 1. No aparelho **alvo**, ative as **Opções do desenvolvedor** e ligue a **Depuração Wi-Fi**.
-2. Abra o **AdbStraker** no aparelho controlador e toque em **Pair Device**.
-3. No alvo, escolha **Parear dispositivo com QR code** e escaneie o QR exibido no AdbStraker — ou alterne para **Pairing Code** e digite o IP, a porta de pareamento e o código de 6 dígitos.
-4. Pareado, escolha um preset de qualidade e toque em **Connect**.
+2. Abra o **AdbStraker** no controlador e toque em **Pair Device**.
+3. No alvo, escolha **Parear dispositivo com QR code** e escaneie o QR exibido — ou digite IP, porta e código de 6 dígitos.
+4. Escolha um preset e toque em **Connect**.
 
 *Para Android 8.0–10 ou aparelhos sem Depuração Wi-Fi, rode `adb tcpip 5555` uma vez (PC ou USB OTG) e conecte em `<ip-do-alvo>:5555`.*
 
@@ -84,63 +84,53 @@ Os valores abaixo correspondem exatamente aos de [ConnectionModels.kt](app/src/m
 
 ### 3. Celular com tela quebrada (AdbStraker Helper)
 
-Instale o **AdbStraker Helper** uma única vez enquanto tiver acesso temporário a um PC/ADB:
+**O Helper está embutido no AdbStraker** — não baixe nada:
+
+1. Conecte o alvo por USB OTG ou Wi-Fi (aba correspondente).
+2. Menu → **Helper e APKs** → **Instalar Helper** (USB ou Wi-Fi, com o switch «Ativar porta 5555» para já habilitar o acesso à distância).
+3. O app instala, concede as permissões (`WRITE_SECURE_SETTINGS`, whitelist Doze) e inicia o serviço sozinho.
+
+Alternativa via PC:
 
 ```bash
-adb install AdbStraker-Helper-v1.2.0.apk
+adb install AdbStraker-Helper-v1.3.0.apk
 adb shell settings put global adb_allowed_connection_time 0
 adb shell pm grant com.revivelink.host android.permission.WRITE_SECURE_SETTINGS
 adb shell dumpsys deviceidle whitelist +com.revivelink.host
 adb shell am start -n com.revivelink.host/.HeadlessTriggerActivity
 ```
 
-- `adb_allowed_connection_time 0` desativa a revogação padrão de chave ADB após 7 dias (o famoso `unauthorized`).
-- `WRITE_SECURE_SETTINGS` permite ao AdbStraker Helper manter essa configuração e reativar a Depuração Wi-Fi (`adb_wifi_enabled = 1`).
-- `deviceidle whitelist` isenta o serviço das restrições Doze em segundo plano.
+Depois disso: ligue o hotspot (ou mesmo Wi-Fi), abra o **AdbStraker** → **Find Device** → **FIND PHONE** → **Connect**.
 
-Depois disso: ligue o hotspot do celular controlador (ou entre no mesmo Wi-Fi), abra o **AdbStraker**, toque **Find Device** → **FIND PHONE** → **Connect**.
+### 4. Acesso à distância via VPS (InstaBox)
 
-### 4. Acesso pela Internet (Tailscale)
+A aba **VPS** (à direita de Wi-Fi / USB OTG) conecta seus aparelhos pela Internet usando **a sua própria máquina InstaBox** como relé — sem depender de serviços de terceiros para o tráfego:
 
-O AdbStraker **v2.3.0** já vem com um cliente OAuth do Tailscale **embutido no APK** — não é preciso criar chave de API nenhuma:
+1. **Instale o Helper no alvo** (passo 3) com a porta 5555 ativada. O Helper se conecta sozinho ao relé (endpoint e token já embutidos no APK) e o aparelho aparece na lista da aba VPS.
+2. Se a máquina estiver **EM PAUSA**, toque em **INICIAR** — o app acorda a máquina pela API da InstaBox e espera ela subir.
+3. Toque em **CONECTAR** no aparelho desejado: o app cria uma ponte local (`127.0.0.1:<porta>`) e entra no mesmo fluxo de espelhamento/controle — tudo funciona como se fosse Wi-Fi.
+4. Durante a sessão o app mantém a máquina acordada (lease renovado a cada 25 min). Ao fechar a sessão, a máquina volta a pausar sozinha após 30 min de ociosidade.
 
-1. Abra **Menu → Tailscale (Acesso à Distância)**.
-2. Na primeira vez, digite a **chave de acesso pessoal** do app (somente o dono do AdbStraker pode usar esta seção).
-3. Pronto: os dispositivos da sua conta Tailscale aparecem e se atualizam sozinhos (online/offline a cada 60 s). Toque no alvo → **Conectar por Tailscale**.
-
-No aparelho controlado, o **Helper v1.2.0** define o Tailscale como VPN **Sempre Ativa** (`always_on_vpn`, usando a WRITE_SECURE_SETTINGS já concedida): o túnel sobe sozinho a cada boot, sem tocar na tela quebrada. O Helper também abre o Tailscale uma única vez para o login inicial (feito via espelhamento do próprio AdbStraker). Embutir o motor do Tailscale (tailscaled) dentro dos APKs não é tecnicamente viável (SDK Go/gomobile + registro de nó interativo), então o app oficial do Tailscale permanece necessário — mas é instalado e conectado uma única vez; todo o resto é automático.
-
-**Requisitos:** app Tailscale instalado e conectado **nos dois aparelhos** (mesma conta) e a porta ADB 5555 ativada no alvo uma única vez. O status/listagem funciona com qualquer internet; o **controle remoto** em si exige o túnel do Tailscale ativo nos dois lados — é a criptografia WireGuard deles que encaminha o IP 100.x.
-
-#### Usando a SUA conta (para quem baixar o projeto)
-
-O cliente embutido é pessoal do autor e é protegido pela chave de acesso do app. Para usar com a **sua própria** conta Tailscale:
-
-1. Em `login.tailscale.com/admin/settings/api`, gere um **OAuth client** (escopo `devices:core:read`) ou uma **API key**.
-2. Se for compilar o app: crie um ficheiro `tailscale.properties` na raiz com `client_id=…` e `client_secret=…` (ou apenas use o campo de chave de API que já existe na tela do Tailscale no app).
-3. Os dispositivos da sua conta passam a ser listados e conectados normalmente.
+**Requisitos do modo VPS:** Helper instalado no alvo com ADB na porta 5555 ativo (reativar via USB/Wi-Fi após reiniciar o alvo) e máquina InstaBox com crédito/ativo.
 
 ### 5. Gerenciador de ficheiros e instalação remota
 
-Com o espelhamento ativo, toque no ícone de **pasta** no topo da tela de espelhamento:
-
-- Navegar no armazenamento do alvo (começa em `/sdcard`)
-- **Enviar** ficheiros do controlador para o alvo
-- **Baixar** ficheiros do alvo para o controlador
-- **Criar pastas** e **remover** ficheiros/pastas
-- **Instalar APKs** no alvo (incluindo o Helper, já embutido no app — Menu → Helper e APKs)
+Com o espelhamento ativo, toque no ícone de **pasta** no topo: navegar, enviar, baixar, criar pastas, remover e **instalar APKs** no alvo.
 
 ## ⚠️ Limitações conhecidas
 
-- **Restrições de papel USB de alguns fabricantes:** certas combinações (ex.: builds HyperOS e One UI) bloqueiam a negociação data-role USB-C entre dois celulares, mesmo com cabo de dados. Nesses casos use o modo Wi-Fi.
-- **Reinicialização:** `adb tcpip 5555` fica em RAM e limpa ao reiniciar. No Android 11+, a Depuração Wi-Fi usa uma porta TLS dinâmica após reiniciar.
-- **FBE (File-Based Encryption):** após reinício completo, o Android exige desbloquear a tela uma vez antes de serviços em segundo plano iniciarem.
-- **Autorização inicial:** uma chave nova de controlador sempre precisa de uma aprovação única no aparelho alvo.
-- **Gravação:** grava o stream recebido (na qualidade/resolução do preset ativo). Se o espelhamento cair, a gravação para com segurança.
+- **VPS (InstaBox):** a máquina pausa após 30 min sem atividade e tem **máximo de 8 h de execução contínua por ciclo** (limite da plataforma) — depois disso, toque em INICIAR na aba VPS. Sem internet ou com a máquina pausada, o controle à distância não funciona (os modos locais Wi-Fi/USB não dependem dela).
+- **VPS após reinício do alvo:** a porta 5555 é limpa pelo Android ao reiniciar — reative uma vez por USB OTG/Wi-Fi (switch «Ativar porta 5555» na instalação do Helper).
+- **Restrições de papel USB de alguns fabricantes:** certas combinações (HyperOS, One UI) bloqueiam a negociação data-role USB-C entre dois celulares — nesses casos use o modo Wi-Fi.
+- **Reinicialização:** `adb tcpip 5555` fica em RAM e limpa ao reiniciar; no Android 11+ a Depuração Wi-Fi usa porta TLS dinâmica após reiniciar.
+- **FBE:** após reinício completo, desbloqueie a tela do alvo uma vez antes de serviços em segundo plano iniciarem.
+- **Autorização inicial:** uma chave nova de controlador sempre precisa de uma aprovação única no alvo.
+- **Gravação:** grava o stream recebido (qualidade do preset ativo); se a conexão cair, a gravação para com segurança.
 
 ## 🏗️ Arquitetura
 
 ```
+Modos locais (Wi-Fi / USB OTG)
 Celular Controlador (AdbStraker)               Celular Alvo
 ---------------------------------              ------------
 UI Jetpack Compose (MirrorScreen)              Android OS / SurfaceFlinger
@@ -151,6 +141,10 @@ VideoDecoder      <-- H.264/H.265 ----  MediaCodec (encoder de hardware)
         |
         v
    SurfaceView
+
+Modo VPS (InstaBox) — longa distância
+Controlador ── ponte local 127.0.0.1:<p> ── wss ──> AdbStraker Relay (VPS) <── wss ── Helper ──> adbd :5555
+ (Dadb + scrcpy inteiros correm dentro do canal)      aiohttp/systemd                (WS+pipe)
 ```
 
 ## 🛠️ Compilando do código-fonte
@@ -166,13 +160,15 @@ cd AdbStraker
 ./gradlew :app:assembleRelease :host:assembleRelease
 ```
 
+Credenciais VPS (opcional, para o modo à distância): crie um `vps.properties` na raiz (gitignored) com `relay_url`, `relay_token`, `instabox_machine_id` e `instabox_api_key` — sem ele o resto do app compila normalmente e apenas a aba VPS fica inativa.
+
 Saída:
-- `app/build/outputs/apk/release/app-release.apk` — **AdbStraker**
+- `app/build/outputs/apk/release/app-release.apk` — **AdbStraker** (com Helper embutido)
 - `host/build/outputs/apk/release/host-release.apk` — **AdbStraker Helper**
 
-*(Para assinar release com a sua chave, crie um `keystore.properties` na raiz. Sem ele, o Gradle usa o `debug.keystore` padrão do Android incluído no repositório — só para testes, não publique uma app de produção com ele.)*
+*(Para assinar release com a sua chave, crie um `keystore.properties` na raiz. Sem ele, o Gradle usa o `debug.keystore` incluído no repositório — só para testes.)*
 
-> 💡 **Máquinas com pouca RAM:** este repositório já vem configurado com `kotlin.compiler.execution.strategy=in-process` e heap reduzido para compilar confortavelmente com ~2 GB de RAM livre.
+> 💡 **Máquinas com pouca RAM:** configurado com `kotlin.compiler.execution.strategy=in-process` e heap reduzido (~2 GB de RAM livres bastam).
 
 ## 📥 APKs prontos
 
@@ -180,19 +176,20 @@ Baixe sempre a versão mais recente na página de [**Releases**](https://github.
 
 | Arquivo | App | Instalar em |
 | :-- | :-- | :-- |
-| `AdbStraker-v2.4.0.apk` | Controle/espelho (controlador) | Seu celular |
-| `AdbStraker-Helper-v1.2.0.apk` | Companheiro headless | Celular com tela quebrada |
+| `AdbStraker-v2.4.2.apk` | Controle/espelho (controlador) — **Helper já embutido** | Seu celular |
+| `AdbStraker-Helper-v1.3.0.apk` | Companheiro headless (o mesmo que vem dentro do app) | Celular com tela quebrada |
 
 ## 🙏 Créditos e licença
 
 - [Genymobile/scrcpy](https://github.com/Genymobile/scrcpy) — protocolo e servidor que este projeto consome
 - Este projeto é um fork de [bayazidzaman/ReviveLink](https://github.com/bayazidzaman/ReviveLink), mantido aqui com o nome AdbStraker
 - Bibliotecas: `dadb`, `libadb-android`, `BouncyCastle`, `Conscrypt`, `ZXing`, `Jetpack Compose`
+- Infra de acesso à distância: [instabox.sh](https://instabox.sh) (máquina VPS do autor)
 
-Licenciado sob [Apache License 2.0](LICENSE). Mantido por [@eduardo20042004](https://github.com/eduardo20042004) — melhorias contínuas de estabilidade, build e experiência.
+Licenciado sob [Apache License 2.0](LICENSE). Mantido por [@eduardo20042004](https://github.com/eduardo20042004).
 
 ---
 
 <div align="center">
-  <sub>Todo o tráfego permanece na sua rede local — nenhuma tela sai do seu ambiente.</sub>
+  <sub>Tráfego local fica na sua rede; à distância, passa pela SUA própria VPS.</sub>
 </div>

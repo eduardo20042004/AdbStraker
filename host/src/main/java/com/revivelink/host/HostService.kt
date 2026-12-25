@@ -24,6 +24,7 @@ class HostService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + Job())
     private var socket: DatagramSocket? = null
+    private val relayClient by lazy { RelayClient(this, serviceScope) }
 
     companion object {
         private const val TAG = "HostService"
@@ -47,9 +48,8 @@ class HostService : Service() {
         super.onCreate()
         startForegroundNotification()
         AdbAutoGuard.ensureAdbSettings(this)
-        TailscaleAssist.openTailscaleOnce(this)
-        TailscaleAssist.enforceAlwaysOnVpn(this)
         startHostListener()
+        relayClient.start()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -71,7 +71,6 @@ class HostService : Service() {
             override fun run() {
                 try {
                     AdbAutoGuard.ensureAdbSettings(this@HostService)
-                    TailscaleAssist.enforceAlwaysOnVpn(this@HostService)
                 } catch (_: Throwable) {}
                 guardHandler?.postDelayed(this, 5 * 60 * 1000L)
             }
@@ -149,7 +148,6 @@ class HostService : Service() {
     private fun handleQuery(senderAddress: InetAddress, senderPort: Int) {
         try {
             AdbAutoGuard.ensureAdbSettings(this)
-            TailscaleAssist.rememberControllerIp(this, senderAddress.hostAddress ?: "?")
             val localIp = getLocalIpForSender(senderAddress)
             val modelName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
             val replyJson = "{\"name\":\"$modelName\",\"ip\":\"$localIp\",\"port\":5555}"
@@ -206,6 +204,7 @@ class HostService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         guardRunnable?.let { guardHandler?.removeCallbacks(it) }
+        relayClient.stop()
         try {
             socket?.close()
         } catch (_: Exception) {}

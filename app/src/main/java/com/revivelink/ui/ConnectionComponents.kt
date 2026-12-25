@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
@@ -196,7 +197,11 @@ fun ConnectionModeToggleBar(
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        val modes = listOf(ConnectionMode.WIFI to "Wi-Fi", ConnectionMode.USB to "USB OTG")
+        val modes = listOf(
+            ConnectionMode.WIFI to "Wi-Fi",
+            ConnectionMode.USB to "USB OTG",
+            ConnectionMode.VPS to "VPS"
+        )
         modes.forEach { (mode, label) ->
             val selected = selectedMode == mode
             val shape = RoundedCornerShape(11.dp)
@@ -226,7 +231,11 @@ fun ConnectionModeToggleBar(
                 horizontalArrangement = Arrangement.Center
             ) {
                 Icon(
-                    imageVector = if (mode == ConnectionMode.WIFI) Icons.Default.Wifi else Icons.Default.Usb,
+                    imageVector = when (mode) {
+                        ConnectionMode.WIFI -> Icons.Default.Wifi
+                        ConnectionMode.USB -> Icons.Default.Usb
+                        else -> Icons.Default.Public
+                    },
                     contentDescription = null,
                     tint = if (selected) NeuAccentCoral else NeuTextSecondary,
                     modifier = Modifier.size(16.dp)

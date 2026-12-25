@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
@@ -95,7 +96,9 @@ import com.revivelink.control.ControlMessage
 import com.revivelink.data.RecordingRepository
 import com.revivelink.scrcpy.ManagedDevice
 import com.revivelink.scrcpy.ScrcpySession
+import com.revivelink.BuildConfig
 import com.revivelink.scrcpy.SessionState
+import com.revivelink.vps.InstaBoxClient
 import com.revivelink.ui.theme.NeuAccentCoral
 import com.revivelink.ui.theme.NeuAccentCoralBorder
 import com.revivelink.ui.theme.NeuAccentCoralSoft
@@ -124,6 +127,7 @@ fun MirrorScreen(
     initialScreenOff: Boolean = true,
     isUsb: Boolean = false,
     initialViewOnly: Boolean = false,
+    isVps: Boolean = false,
     onFullscreenChange: (Boolean) -> Unit = {},
     connectedDevices: List<ManagedDevice> = emptyList(),
     onSwitchDevice: (String) -> Unit = {},
@@ -148,6 +152,7 @@ fun MirrorScreen(
     var showDeviceSwitcher by remember { mutableStateOf(false) }
     var isViewOnly by remember(deviceId, initialViewOnly) { mutableStateOf(initialViewOnly) }
     var isFullscreen by remember(deviceId) { mutableStateOf(false) }
+    var touchShield by remember(deviceId) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(isFullscreen) {
         onFullscreenChange(isFullscreen)
     }
@@ -171,6 +176,30 @@ fun MirrorScreen(
                 session.controller?.setScreenPowerMode(false)
             }
             session.pushLocalClipboardToRemote()
+        }
+    }
+
+    // Sessão VPS: renova o activity lease para a máquina InstaBox não pausar no meio
+    LaunchedEffect(deviceId, sessionState, isVps) {
+        if (isVps && sessionState is SessionState.Connected) {
+            while (true) {
+                delay(25 * 60 * 1000L)
+                try {
+                    val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        InstaBoxClient.renewLease(
+                            BuildConfig.INSTABOX_MACHINE_ID,
+                            BuildConfig.INSTABOX_API_KEY
+                        )
+                    }
+                    if (!ok) {
+                        com.revivelink.data.AppLogBuffer.add(
+                            "MirrorScreen",
+                            "Lease VPS não renovado — a máquina pode ter sido desligada.",
+                            isError = true
+                        )
+                    }
+                } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -647,7 +676,7 @@ fun MirrorScreen(
                             }
 
                             setOnTouchListener { v, event ->
-                                if (isViewOnly) {
+                                if (isViewOnly || touchShield) {
                                     // Bloqueado: engole tudo, exceto duplo-toque (alterna tela cheia)
                                     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                                         val now = android.os.SystemClock.uptimeMillis()
@@ -829,6 +858,51 @@ fun MirrorScreen(
                 }
             }
 
+            // Escudo anti-toque: cobre o vídeo e engole toques (duplo-toque remove)
+            if (MirrorTouchPolicy.shieldVisible(touchShield, isConnected)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xCC0B1220))
+                        .clickable(enabled = true, indication = null, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }) {},
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = NeuCyanLive,
+                            modifier = Modifier.size(42.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "ESCUDO ANTI-TOQUE",
+                            color = NeuTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Nenhum toque é enviado ao alvo enquanto o escudo estiver ativo.",
+                            color = NeuTextMuted,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        NeumorphicButton(
+                            onClick = { touchShield = false },
+                            isOutlinedCoral = true,
+                            cornerRadius = 12.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text("REMOVER ESCUDO", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                    }
+                }
+            }
+
             // Controles flutuantes em tela cheia
             if (isFullscreen) {
                 Row(
@@ -900,9 +974,21 @@ fun MirrorScreen(
             ) {
                 Text("Apenas ver", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
+            NeumorphicButton(
+                onClick = { touchShield = !touchShield },
+                isOutlinedCoral = touchShield,
+                cornerRadius = 12.dp,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(42.dp)
+                    .testTag("mode_touch_shield")
+            ) {
+                Text("Escudo", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
         }
         Text(
-            text = "«Apenas ver» trava os SEUS toques no controlador. Toques físicos na tela do alvo não podem ser bloqueados via ADB — use o ícone lua (DESLIGAR VISOR).",
+            text = "Combináveis: «Apenas ver» trava os SEUS toques; «Escudo» cobre o vídeo no controlador (duplo-toque remove); ícone lua DESLIGA O VISOR do alvo (nada visível lá). Ative os três juntos se quiser.",
             color = NeuTextMuted,
             fontSize = 9.5.sp,
             lineHeight = 12.sp

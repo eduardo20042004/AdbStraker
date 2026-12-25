@@ -2,7 +2,8 @@ package com.revivelink.ui
 
 enum class ConnectionMode {
     WIFI,
-    USB
+    USB,
+    VPS
 }
 
 data class StreamQualityPreset(

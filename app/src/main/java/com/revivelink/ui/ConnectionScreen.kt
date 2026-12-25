@@ -108,7 +108,13 @@ import java.util.Date
 import java.text.SimpleDateFormat
 import com.revivelink.data.DeviceLiveStatus
 import com.revivelink.data.DeviceMonitor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.revivelink.vps.InstaBoxClient
+import com.revivelink.vps.RelayDevice
+import com.revivelink.vps.VpsBridges
 
 private enum class HomeSubScreen {
     NONE,
@@ -116,8 +122,7 @@ private enum class HomeSubScreen {
     COMPANION,
     RECORDINGS,
     SECURITY,
-    SETTINGS,
-    TAILSCALE
+    SETTINGS
 }
 
 @Composable
@@ -127,7 +132,7 @@ fun ConnectionScreen(
     deviceMonitor: DeviceMonitor? = null,
     selectedTheme: AppThemePreset,
     onThemeChange: (AppThemePreset) -> Unit,
-    onConnect: (ip: String, port: Int, preset: StreamQualityPreset, turnScreenOff: Boolean, isUsb: Boolean, viewOnly: Boolean) -> Unit,
+    onConnect: (ip: String, port: Int, preset: StreamQualityPreset, turnScreenOff: Boolean, isUsb: Boolean, viewOnly: Boolean, isVps: Boolean, displayName: String) -> Unit,
     modifier: Modifier = Modifier,
     connectedDevices: List<ManagedDevice> = emptyList(),
     onResumeDevice: (String, Boolean) -> Unit = { _, _ -> },
@@ -264,6 +269,7 @@ fun ConnectionScreen(
 
     val isConnecting = sessionState is SessionState.Connecting
     val isUsbMode = selectedMode == ConnectionMode.USB
+    val isVpsMode = selectedMode == ConnectionMode.VPS
     val hasUpdateBadge = updateState is UpdateState.Available || updateState is UpdateState.ReadyToInstall
 
     // Handle Drawer Sub-Screens cleanly with BackHandler
@@ -276,7 +282,7 @@ fun ConnectionScreen(
                     targetInput = "$selectedIp:$selectedPort"
                     saveKnownTarget(selectedIp, selectedPort, selectedName)
                     activeSubScreen = HomeSubScreen.NONE
-                    onConnect(selectedIp, selectedPort, selectedPreset, turnScreenOffOnConnect, false, false)
+                    onConnect(selectedIp, selectedPort, selectedPreset, turnScreenOffOnConnect, false, false, false, "")
                 },
                 onBack = { activeSubScreen = HomeSubScreen.NONE }
             )
@@ -342,15 +348,6 @@ fun ConnectionScreen(
                 onAutoWirelessOnUsbDisconnectChange = { enabled ->
                     autoWirelessOnUsbDisconnect = enabled
                     sharedPrefs.edit().putBoolean("auto_wireless_on_usb_disconnect", enabled).apply()
-                },
-                onBack = { activeSubScreen = HomeSubScreen.NONE }
-            )
-            HomeSubScreen.TAILSCALE -> TailscaleScreen(
-                onConnect = { tsIp, tsPort, tsName ->
-                    activeSubScreen = HomeSubScreen.NONE
-                    targetInput = "$tsIp:$tsPort"
-                    saveKnownTarget(tsIp, tsPort, tsName)
-                    onConnect(tsIp, tsPort, selectedPreset, turnScreenOffOnConnect, false, false)
                 },
                 onBack = { activeSubScreen = HomeSubScreen.NONE }
             )
@@ -435,10 +432,10 @@ fun ConnectionScreen(
     }
 
     val (parsedIp, parsedPort) = parseTarget(targetInput)
-    val canConnect = if (isUsbMode) {
-        discoveredUsbDevice != null && discoveredUsbDevice!!.hasPermission
-    } else {
-        parsedIp.isNotBlank()
+    val canConnect = when {
+        isUsbMode -> discoveredUsbDevice != null && discoveredUsbDevice!!.hasPermission
+        isVpsMode -> false
+        else -> parsedIp.isNotBlank()
     }
 
     ModalNavigationDrawer(
@@ -555,18 +552,6 @@ fun ConnectionScreen(
                         onClick = {
                             coroutineScope.launch { drawerState.close() }
                             activeSubScreen = HomeSubScreen.DISCOVERY
-                        }
-                    )
-
-                    DrawerMenuCard(
-                        icon = Icons.Default.Language,
-                        title = "Tailscale (Acesso à Distância)",
-                        subtitle = "Conecte pela Internet aos seus tailnets",
-                        isActive = false,
-                        iconTint = NeuCyanLive,
-                        onClick = {
-                            coroutineScope.launch { drawerState.close() }
-                            activeSubScreen = HomeSubScreen.TAILSCALE
                         }
                     )
 
@@ -748,7 +733,14 @@ fun ConnectionScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    if (!isUsbMode) {
+                    if (isVpsMode) {
+                        VpsRemotePanel(
+                            isConnecting = isConnecting,
+                            turnScreenOffOnConnect = turnScreenOffOnConnect,
+                            selectedPreset = selectedPreset,
+                            onConnect = onConnect
+                        )
+                    } else if (!isUsbMode) {
                         Text(
                             text = "Alvo (IP:Porta)",
                             color = NeuTextSecondary,
@@ -831,7 +823,7 @@ fun ConnectionScreen(
                         if (!isUsbMode && parsedIp.isNotBlank()) {
                             saveKnownTarget(parsedIp, parsedPort)
                         }
-                        onConnect(parsedIp, parsedPort, selectedPreset, turnScreenOffOnConnect, isUsbMode, false)
+                        onConnect(parsedIp, parsedPort, selectedPreset, turnScreenOffOnConnect, isUsbMode, false, false, "")
                     }
                 )
 
@@ -1162,7 +1154,7 @@ fun ConnectionScreen(
                 } else {
                     targetInput = "${target.ip}:${target.port}"
                     saveKnownTarget(target.ip, target.port, target.name)
-                    onConnect(target.ip, target.port, selectedPreset, turnScreenOffOnConnect, false, viewOnly)
+                    onConnect(target.ip, target.port, selectedPreset, turnScreenOffOnConnect, false, viewOnly, false, "")
                 }
             },
             onDismiss = {
@@ -1471,4 +1463,188 @@ private fun GuideStepCard(title: String, body: String) {
             lineHeight = 16.sp
         )
     }
+}
+
+/**
+ * Painel do modo VPS: lista os aparelhos conectados ao AdbStraker Relay
+ * (máquina InstaBox), permite iniciar a máquina e conectar à distância.
+ * A conexão cria uma ponte local (127.0.0.1:<porta>) e entra no mesmo
+ * fluxo de espelhamento ADB/scrcpy já existente.
+ */
+@Composable
+private fun VpsRemotePanel(
+    isConnecting: Boolean,
+    turnScreenOffOnConnect: Boolean,
+    selectedPreset: StreamQualityPreset,
+    onConnect: (ip: String, port: Int, preset: StreamQualityPreset, turnScreenOff: Boolean, isUsb: Boolean, viewOnly: Boolean, isVps: Boolean, displayName: String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var machineState by remember { mutableStateOf<String?>(null) }
+    var startingMachine by remember { mutableStateOf(false) }
+    var devices by remember { mutableStateOf<List<RelayDevice>>(emptyList()) }
+    var vpsStatus by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            try {
+                devices = InstaBoxClient.relayDevices(BuildConfig.VPS_RELAY_URL)
+                machineState = InstaBoxClient.machineState(
+                    BuildConfig.INSTABOX_MACHINE_ID,
+                    BuildConfig.INSTABOX_API_KEY
+                )
+            } catch (_: Throwable) {}
+            delay(8_000)
+        }
+    }
+
+    Text(
+        text = "Acesso à distância (VPS)",
+        color = NeuTextSecondary,
+        fontSize = 11.5.sp,
+        fontWeight = FontWeight.SemiBold
+    )
+    Spacer(modifier = Modifier.height(6.dp))
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NeumorphicStatusPill(
+            text = when {
+                machineState == "running" -> "MÁQUINA NO AR"
+                machineState == "suspended" -> "MÁQUINA EM PAUSA"
+                machineState == null -> "MÁQUINA: ?"
+                else -> "MÁQUINA: ${(machineState ?: "?").uppercase(Locale.US)}"
+            },
+            dotColor = if (machineState == "running") NeuSuccess else NeuAccentCoral,
+            backgroundColor = if (machineState == "running") NeuSuccessSoft else NeuSurfaceBright
+        )
+        NeumorphicButton(
+            onClick = {
+                if (startingMachine) return@NeumorphicButton
+                startingMachine = true
+                scope.launch {
+                    vpsStatus = "Iniciando a máquina InstaBox…"
+                    val ok = withContext(Dispatchers.IO) {
+                        InstaBoxClient.startMachine(
+                            BuildConfig.INSTABOX_MACHINE_ID,
+                            BuildConfig.INSTABOX_API_KEY
+                        )
+                    }
+                    machineState = if (ok) "running" else machineState
+                    vpsStatus = if (ok) {
+                        "Máquina no ar! Aguarde o Helper aparecer na lista."
+                    } else {
+                        "Falha ao iniciar a máquina — verifique a conta InstaBox e tente de novo."
+                    }
+                    startingMachine = false
+                }
+            },
+            isOutlinedCoral = machineState != "running",
+            cornerRadius = 12.dp,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = if (startingMachine) "INICIANDO…" else "INICIAR",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+    }
+
+    Spacer(modifier = Modifier.height(10.dp))
+
+    if (devices.isEmpty()) {
+        Text(
+            text = "Nenhum Helper no relé ainda. Instale o Helper no aparelho alvo via USB ou Wi-Fi (menu «Helper e APKs») — ele aparece aqui automaticamente com o ADB na porta 5555 ativo.",
+            color = NeuTextMuted,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp
+        )
+    } else {
+        devices.forEach { dev ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .neumorphicRaised(cornerRadius = 12.dp, backgroundColor = NeuSurfaceBright)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = dev.name,
+                        color = NeuTextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = "ID ${dev.device.takeLast(10)} · ${if (dev.busy) "EM USO" else "LIVRE"}",
+                        color = NeuTextMuted,
+                        fontSize = 10.sp,
+                        maxLines = 1
+                    )
+                }
+                NeumorphicButton(
+                    onClick = {
+                        if (isConnecting || dev.busy) return@NeumorphicButton
+                        scope.launch {
+                            try {
+                                val bridge = VpsBridges.connectTo(
+                                    deviceId = dev.device,
+                                    relayUrl = BuildConfig.VPS_RELAY_URL,
+                                    token = BuildConfig.VPS_RELAY_TOKEN,
+                                    onStatus = { msg -> vpsStatus = msg }
+                                )
+                                val port = bridge.start()
+                                onConnect(
+                                    "127.0.0.1",
+                                    port,
+                                    selectedPreset,
+                                    turnScreenOffOnConnect,
+                                    false,
+                                    false,
+                                    true,
+                                    dev.name
+                                )
+                            } catch (e: Throwable) {
+                                vpsStatus = e.message ?: "Falha ao conectar via VPS."
+                            }
+                        }
+                    },
+                    isOutlinedCoral = true,
+                    cornerRadius = 12.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = if (dev.busy) "EM USO" else "CONECTAR",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    vpsStatus?.let { st ->
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = st,
+            color = NeuTextSecondary,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp
+        )
+    }
+
+    Spacer(modifier = Modifier.height(6.dp))
+    Text(
+        text = "Lembre: o acesso VPS usa o ADB na porta 5555 do alvo — reative via USB/Wi-Fi se o aparelho reiniciou. Durante a sessão, o app mantém a máquina acordada automaticamente.",
+        color = NeuTextMuted,
+        fontSize = 9.5.sp,
+        lineHeight = 12.sp
+    )
 }

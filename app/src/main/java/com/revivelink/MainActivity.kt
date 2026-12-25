@@ -38,7 +38,8 @@ data class ConnectionParams(
     val port: Int,
     val preset: StreamQualityPreset,
     val turnScreenOff: Boolean = true,
-    val isUsb: Boolean = false
+    val isUsb: Boolean = false,
+    val isVps: Boolean = false
 )
 
 class MainActivity : ComponentActivity() {
@@ -141,6 +142,7 @@ class MainActivity : ComponentActivity() {
                                 val targetLabel = when {
                                     connectedDevices.size > 1 -> "${connectedDevices.size} dispositivos conectados"
                                     activeDevice?.params?.isUsb == true -> "Dispositivo USB OTG"
+                                    activeDevice?.params?.isVps == true -> "Via VPS (InstaBox)"
                                     activeDevice != null -> "${activeDevice.params.ip}:${activeDevice.params.port}"
                                     else -> "Conectado"
                                 }
@@ -231,14 +233,14 @@ class MainActivity : ComponentActivity() {
                                     sessionManager.disconnectDevice(deviceId)
                                 }
                             },
-                            onConnect = { ip, port, preset, turnScreenOff, isUsb, viewOnly ->
+                            onConnect = { ip, port, preset, turnScreenOff, isUsb, viewOnly, isVps, displayName ->
                                 launchViewOnly = viewOnly
-                                val params = ConnectionParams(ip, port, preset, turnScreenOff, isUsb)
+                                val params = ConnectionParams(ip, port, preset, turnScreenOff, isUsb, isVps)
                                 val raw = appPrefs.getString("device_names_by_ip", "{}") ?: "{}"
-                                val knownName = if (!isUsb) {
-                                    try { org.json.JSONObject(raw).optString(ip.trim(), "") } catch (_: Throwable) { "" }
-                                } else {
-                                    "Dispositivo USB"
+                                val knownName = when {
+                                    isVps -> displayName
+                                    !isUsb -> try { org.json.JSONObject(raw).optString(ip.trim(), "") } catch (_: Throwable) { "" }
+                                    else -> "Dispositivo USB"
                                 }
                                 val managed = sessionManager.getOrCreate(params, fallbackName = knownName)
                                 managed.session.autoReconnectEnabled = appPrefs.getBoolean("auto_reconnect", true)
@@ -297,6 +299,7 @@ class MainActivity : ComponentActivity() {
                             initialScreenOff = activeDevice.params.turnScreenOff,
                             isUsb = activeDevice.params.isUsb,
                             initialViewOnly = launchViewOnly,
+                            isVps = activeDevice.params.isVps,
                             onFullscreenChange = { immersive ->
                                 setImmersiveMode(immersive)
                             },

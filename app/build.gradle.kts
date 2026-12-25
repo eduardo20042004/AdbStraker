@@ -20,29 +20,23 @@ android {
         applicationId = "com.revivelink"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "2.4.0"
+        versionCode = 13
+        versionName = "2.4.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Tailscale OAuth client credentials: injected at build time from a
-        // gitignored file (tailscale.properties) so they live ONLY inside the
-        // published APK, never in the public repository source.
-        val tailscaleProps = Properties()
-        val tsFile = rootProject.file("tailscale.properties")
-        if (tsFile.exists()) {
-            tsFile.inputStream().use { tailscaleProps.load(it) }
+        // Credenciais VPS (InstaBox): injetadas no build a partir de um arquivo
+        // gitignored (vps.properties) — vivem SOMENTE dentro do APK publicado,
+        // nunca no código-fonte público.
+        val vpsProps = Properties()
+        val vpFile = rootProject.file("vps.properties")
+        if (vpFile.exists()) {
+            vpFile.inputStream().use { vpsProps.load(it) }
         }
-        buildConfigField(
-            "String",
-            "TAILSCALE_CLIENT_ID",
-            "\"${tailscaleProps.getProperty("client_id", "")}\""
-        )
-        buildConfigField(
-            "String",
-            "TAILSCALE_CLIENT_SECRET",
-            "\"${tailscaleProps.getProperty("client_secret", "")}\""
-        )
+        buildConfigField("String", "VPS_RELAY_URL", "\"${vpsProps.getProperty("relay_url", "")}\"")
+        buildConfigField("String", "VPS_RELAY_TOKEN", "\"${vpsProps.getProperty("relay_token", "")}\"")
+        buildConfigField("String", "INSTABOX_MACHINE_ID", "\"${vpsProps.getProperty("instabox_machine_id", "")}\"")
+        buildConfigField("String", "INSTABOX_API_KEY", "\"${vpsProps.getProperty("instabox_api_key", "")}\"")
     }
 
     signingConfigs {

@@ -27,5 +27,8 @@ scratch/
 *.keystore
 keystore.properties
 
-# Tailscale OAuth client credentials (embedded only in the APK, never in the repo)
-tailscale.properties
+# Credenciais VPS/InstaBox (embutidas apenas nos APKs, nunca no repo)
+vps.properties
+
+# APK do Helper embutido no app controlador (exceção ao *.apk acima)
+!app/src/main/assets/adbstraker-helper.apk

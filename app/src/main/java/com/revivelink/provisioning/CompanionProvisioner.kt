@@ -23,7 +23,8 @@ data class ProvisionReport(
     val title: String,
     val details: List<String>,
     val detectedWifiIp: String? = null,
-    val tcpIpEnabled: Boolean = false
+    val tcpIpEnabled: Boolean = false,
+    val deviceId: String? = null
 )
 
 object CompanionProvisioner {
@@ -68,6 +69,28 @@ object CompanionProvisioner {
         }
         cmds.add("dumpsys deviceidle whitelist +$packageName")
         return cmds
+    }
+
+    /** Normaliza a saída de `settings get secure android_id` (hex de 16 dígitos). */
+    fun sanitizeAndroidId(raw: String): String {
+        val clean = raw.trim().lines().lastOrNull { it.isNotBlank() } ?: ""
+        return Regex("[0-9a-fA-F]{4,32}").find(clean)?.value ?: ""
+    }
+
+    /** Salva o ID do aparelho para acesso VPS (prefs do app). */
+    private fun saveVpsDeviceId(context: Context, report: ProvisionReport) {
+        val id = report.deviceId ?: return
+        try {
+            val prefs = context.getSharedPreferences("AdbStrakerPrefs", Context.MODE_PRIVATE)
+            val key = report.detectedWifiIp?.trim().takeUnless { it.isNullOrBlank() } ?: "last"
+            val raw = prefs.getString("device_ids_by_ip", "{}") ?: "{}"
+            val obj = try { org.json.JSONObject(raw) } catch (_: Throwable) { org.json.JSONObject() }
+            obj.put(key, id)
+            prefs.edit()
+                .putString("device_ids_by_ip", obj.toString())
+                .putString("last_vps_device_id", id)
+                .apply()
+        } catch (_: Throwable) {}
     }
 
     fun isInstallSuccess(output: String, exitCode: Int): Boolean {
@@ -270,7 +293,7 @@ object CompanionProvisioner {
                 adb
             }
 
-            runProvisionSteps(
+            val report = runProvisionSteps(
                 adb = manager,
                 transport = DeployTransport.USB_OTG,
                 apkFile = apkFile,
@@ -280,6 +303,8 @@ object CompanionProvisioner {
                 details = details,
                 onProgress = onProgress
             )
+            saveVpsDeviceId(context, report)
+            report
         } catch (t: Throwable) {
             AppLogBuffer.add(TAG, "Erro USB ao instalar $displayTitle: ${t.message}", isError = true)
             ProvisionReport(
@@ -334,7 +359,7 @@ object CompanionProvisioner {
                 adb
             }
 
-            runProvisionSteps(
+            val report = runProvisionSteps(
                 adb = manager,
                 transport = DeployTransport.WIFI_ADB,
                 apkFile = apkFile,
@@ -344,6 +369,8 @@ object CompanionProvisioner {
                 details = details,
                 onProgress = onProgress
             )
+            saveVpsDeviceId(context, report)
+            report
         } catch (t: Throwable) {
             AppLogBuffer.add(TAG, "Erro Wi-Fi ao instalar $displayTitle: ${t.message}", isError = true)
             ProvisionReport(
@@ -388,6 +415,20 @@ object CompanionProvisioner {
             }
         }
 
+        var vpsDeviceId: String? = null
+        if (isCompanionHelper) {
+            onProgress("Lendo ID do aparelho para acesso VPS…")
+            try {
+                val clean = sanitizeAndroidId(
+                    adb.runReadOnlyCommand("settings get secure android_id").getOrNull() ?: ""
+                )
+                if (clean.isNotBlank()) {
+                    vpsDeviceId = clean
+                    details.add("ID para acesso VPS: $clean")
+                }
+            } catch (_: Throwable) {}
+        }
+
         var detectedIp: String? = null
         var tcpIpDone = false
         if (transport == DeployTransport.USB_OTG) {
@@ -421,7 +462,8 @@ object CompanionProvisioner {
             title = summaryTitle,
             details = details,
             detectedWifiIp = detectedIp,
-            tcpIpEnabled = tcpIpDone
+            tcpIpEnabled = tcpIpDone,
+            deviceId = vpsDeviceId
         )
     }
 }
