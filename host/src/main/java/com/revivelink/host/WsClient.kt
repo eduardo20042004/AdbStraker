@@ -70,6 +70,9 @@ class WsClient(url: String) {
         input = raw.getInputStream()
         output = raw.getOutputStream()
         handshake()
+        // Depois do handshake: leitura sem timeout — a vitalidade é garantida
+        // por pings do próprio cliente (15 s) e pelo heartbeat do servidor.
+        raw.soTimeout = 0
         isOpen = true
     }
 
@@ -78,7 +81,7 @@ class WsClient(url: String) {
         val wsKey = Base64.getEncoder().encodeToString(keyBytes)
         val request = buildString {
             append("GET ").append(path).append(" HTTP/1.1\r\n")
-            append("Host: ").append(host).append("\r\n")
+            append("Host: ").append(host).append(":").append(port).append("\r\n")
             append("Upgrade: websocket\r\n")
             append("Connection: Upgrade\r\n")
             append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
@@ -89,15 +92,15 @@ class WsClient(url: String) {
         output?.write(request.toByteArray(Charsets.US_ASCII))
         output?.flush()
 
-        val headerBuf = StringBuilder()
-        var last4 = 0
-        while (last4 != 0x0D0A0D0A) {
-            val b = input?.read() ?: throw EOFException("ws: conexão fechada no handshake")
-            if (b < 0) throw EOFException("ws: fim do stream no handshake")
-            last4 = ((last4 shl 8) and 0xFFFFFF) or (b and 0xFF)
-            headerBuf.append(b.toChar())
+        val headBuf = StringBuilder()
+        val block = ByteArray(1024)
+        while (true) {
+            val n = input?.read(block) ?: throw EOFException("ws: conexão fechada no handshake")
+            if (n < 0) throw EOFException("ws: fim do stream no handshake")
+            for (i in 0 until n) headBuf.append(block[i].toInt().toChar())
+            if (headBuf.indexOf("\r\n\r\n") >= 0) break
         }
-        val head = headerBuf.toString()
+        val head = headBuf.toString()
         val statusLine = head.lineSequence().firstOrNull()?.trim().orEmpty()
         if (!statusLine.contains("101")) {
             throw IllegalStateException("ws handshake falhou: $statusLine")
@@ -113,6 +116,11 @@ class WsClient(url: String) {
     }
 
     fun sendBinary(data: ByteArray) = sendFrame(WsFrame.OP_BINARY, data)
+
+    /** Ping de keepalive (mantém NATs vivos e detecta morte do TCP). */
+    fun sendPing() = sendFrame(WsFrame.OP_PING, ByteArray(0))
+
+    fun sendText(text: String) = sendFrame(WsFrame.OP_TEXT, text.toByteArray(Charsets.UTF_8))
 
     private fun sendFrame(opcode: Int, payload: ByteArray) {
         val maskKey = ByteArray(4).also { random.nextBytes(it) }

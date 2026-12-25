@@ -45,6 +45,18 @@ class InstaBoxClientTest {
     }
 
     @Test
+    fun `devicesFromJson carrega estado da porta adb do helper`() {
+        val json = """
+            {"devices":[{"device":"d9","name":"Alvo","online":true,"busy":false,"adb5555":true},
+             {"device":"d10","name":"Outro","online":true,"busy":false,"adb5555":false}]}
+        """.trimIndent()
+        val list = InstaBoxClient.devicesFromJson(json)
+        assertEquals(2, list.size)
+        assertEquals(true, list[0].adb5555)
+        assertEquals(false, list[1].adb5555)
+    }
+
+    @Test
     fun `devicesFromJson com resposta vazia ou quebrada`() {
         assertTrue(InstaBoxClient.devicesFromJson("{\"devices\":[]}").isEmpty())
         assertTrue(InstaBoxClient.devicesFromJson("não é json").isEmpty())

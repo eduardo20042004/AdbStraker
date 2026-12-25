@@ -13,7 +13,8 @@ data class RelayDevice(
     val device: String,
     val name: String,
     val online: Boolean,
-    val busy: Boolean = false
+    val busy: Boolean = false,
+    val adb5555: Boolean? = null
 )
 
 /**
@@ -48,7 +49,8 @@ object InstaBoxClient {
                     device = o.optString("device", ""),
                     name = o.optString("name", o.optString("device", "")),
                     online = o.optBoolean("online", false),
-                    busy = o.optBoolean("busy", false)
+                    busy = o.optBoolean("busy", false),
+                    adb5555 = if (o.has("adb5555")) o.optBoolean("adb5555") else null
                 )
             )
         }

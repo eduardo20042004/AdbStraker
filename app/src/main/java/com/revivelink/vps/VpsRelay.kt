@@ -181,6 +181,9 @@ class WsClient(url: String) {
         input = raw.getInputStream()
         output = raw.getOutputStream()
         handshake()
+        // Pós-handshake: leitura sem timeout — vitalidade garantida por pings
+        // do próprio cliente (15 s) e pelo heartbeat do relé.
+        raw.soTimeout = 0
         isOpen = true
     }
 
@@ -189,7 +192,7 @@ class WsClient(url: String) {
         val wsKey = Base64.getEncoder().encodeToString(keyBytes)
         val request = buildString {
             append("GET ").append(path).append(" HTTP/1.1\r\n")
-            append("Host: ").append(host).append("\r\n")
+            append("Host: ").append(host).append(":").append(port).append("\r\n")
             append("Upgrade: websocket\r\n")
             append("Connection: Upgrade\r\n")
             append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
@@ -201,15 +204,15 @@ class WsClient(url: String) {
         output?.flush()
 
         // Lê o cabeçalho de resposta byte a byte até \r\n\r\n
-        val headerBuf = StringBuilder()
-        var last4 = 0
-        while (last4 != 0x0D0A0D0A) {
-            val b = input?.read() ?: throw EOFException("ws: conexão fechada no handshake")
-            if (b < 0) throw EOFException("ws: fim do stream no handshake")
-            last4 = ((last4 shl 8) and 0xFFFFFF) or (b and 0xFF)
-            headerBuf.append(b.toChar())
+        val headBuf = StringBuilder()
+        val block = ByteArray(1024)
+        while (true) {
+            val n = input?.read(block) ?: throw EOFException("ws: conexão fechada no handshake")
+            if (n < 0) throw EOFException("ws: fim do stream no handshake")
+            for (i in 0 until n) headBuf.append(block[i].toInt().toChar())
+            if (headBuf.indexOf("\r\n\r\n") >= 0) break
         }
-        val head = headerBuf.toString()
+        val head = headBuf.toString()
         val statusLine = head.lineSequence().firstOrNull()?.trim().orEmpty()
         if (!statusLine.contains("101")) {
             throw IllegalStateException("ws handshake falhou: $statusLine")
@@ -230,6 +233,9 @@ class WsClient(url: String) {
     fun sendText(text: String) = sendFrame(WsFrame.OP_TEXT, text.toByteArray(Charsets.UTF_8))
 
     fun sendPong(data: ByteArray) = sendFrame(WsFrame.OP_PONG, data)
+
+    /** Ping de keepalive (mantém NATs vivos e detecta morte do TCP). */
+    fun sendPing() = sendFrame(WsFrame.OP_PING, ByteArray(0))
 
     private fun sendFrame(opcode: Int, payload: ByteArray) {
         val maskKey = ByteArray(4).also { random.nextBytes(it) }
@@ -343,6 +349,7 @@ class RelayBridge(
         ws = client
 
         val paired = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        var failMsg: String? = null
         val reader = scope.launch {
             try {
                 while (true) {
@@ -361,6 +368,25 @@ class RelayBridge(
                             text.contains("\"device_busy\"") -> {
                                 onStatus("Alvo já está sob controle por outra sessão.")
                                 paired.complete(false)
+                            }
+                            text.contains("\"adb_error\"") -> {
+                                // o alvo reportou o problema concreto (porta 5555 ausente)
+                                val msgText = try {
+                                    org.json.JSONObject(text).optString("msg", "")
+                                } catch (_: Throwable) {
+                                    ""
+                                }
+                                failMsg = msgText.ifBlank { "O alvo não tem a porta ADB 5555 ativa." }
+                                onStatus(failMsg ?: "")
+                                paired.complete(false)
+                            }
+                            text.contains("\"status\"") -> {
+                                val adbOk = try {
+                                    org.json.JSONObject(text).optBoolean("adb5555")
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                                if (adbOk == true) onStatus("Alvo pronto: porta ADB 5555 ativa.")
                             }
                         }
                     } else {
@@ -388,8 +414,24 @@ class RelayBridge(
             reader.cancel()
             client.close()
             throw IllegalStateException(
-                "O relé VPS não pareou com o alvo $deviceId. Inicie a máquina e verifique se o Helper está rodando no aparelho."
+                failMsg
+                    ?: "O relé VPS não pareou com o alvo $deviceId. Inicie a máquina (botão INICIAR) e instale/abra o Helper no alvo."
             )
+        }
+
+        // keepalive: ping a cada 15 s enquanto a ponte viver
+        scope.launch {
+            while (isAlive) {
+                kotlinx.coroutines.delay(15_000)
+                try {
+                    client.sendPing()
+                } catch (_: Throwable) {
+                    try {
+                        client.close()
+                    } catch (_: Throwable) {}
+                    break
+                }
+            }
         }
 
         val srv = ServerSocket(0, 8, InetAddress.getLoopbackAddress())

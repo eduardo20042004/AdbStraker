@@ -1481,6 +1481,7 @@ private fun VpsRemotePanel(
     val scope = rememberCoroutineScope()
     var machineState by remember { mutableStateOf<String?>(null) }
     var startingMachine by remember { mutableStateOf(false) }
+    var autoStartAttempted by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<List<RelayDevice>>(emptyList()) }
     var vpsStatus by remember { mutableStateOf<String?>(null) }
 
@@ -1492,6 +1493,41 @@ private fun VpsRemotePanel(
                     BuildConfig.INSTABOX_MACHINE_ID,
                     BuildConfig.INSTABOX_API_KEY
                 )
+                // A máquina pausou? O app acorda sozinho — e, se a plataforma
+                // devolver 409 machine_cooldown (plano Free), continua
+                // tentando a cada 30 s com mensagem clara.
+                if (machineState == "suspended" && !startingMachine && !autoStartAttempted) {
+                    autoStartAttempted = true
+                    startingMachine = true
+                    vpsStatus = "Máquina em pausa — acordando automaticamente…"
+                    val cooldownDeadline = System.currentTimeMillis() + 12 * 60_000L
+                    var woke = false
+                    while (System.currentTimeMillis() < cooldownDeadline) {
+                        val ok = withContext(Dispatchers.IO) {
+                            InstaBoxClient.startMachine(
+                                BuildConfig.INSTABOX_MACHINE_ID,
+                                BuildConfig.INSTABOX_API_KEY,
+                                maxWaitMs = 60_000
+                            )
+                        }
+                        if (ok) {
+                            woke = true
+                            break
+                        }
+                        vpsStatus = "A máquina está no «resfriamento» do plano Free — tentando de novo automaticamente…"
+                        delay(30_000)
+                    }
+                    machineState = InstaBoxClient.machineState(
+                        BuildConfig.INSTABOX_MACHINE_ID,
+                        BuildConfig.INSTABOX_API_KEY
+                    )
+                    vpsStatus = if (woke) {
+                        "Máquina acordada automaticamente!"
+                    } else {
+                        "Não consegui acordar a máquina agora — toque em INICIAR."
+                    }
+                    startingMachine = false
+                }
             } catch (_: Throwable) {}
             delay(8_000)
         }
@@ -1582,7 +1618,12 @@ private fun VpsRemotePanel(
                         maxLines = 1
                     )
                     Text(
-                        text = "ID ${dev.device.takeLast(10)} · ${if (dev.busy) "EM USO" else "LIVRE"}",
+                        text = "ID ${dev.device.takeLast(10)} · ${if (dev.busy) "EM USO" else "LIVRE"}" +
+                            when (dev.adb5555) {
+                                true -> " · ADB pronto"
+                                false -> " · porta 5555 AUSENTE (reative via USB/Wi-Fi)"
+                                null -> ""
+                            },
                         color = NeuTextMuted,
                         fontSize = 10.sp,
                         maxLines = 1
