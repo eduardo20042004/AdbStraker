@@ -169,6 +169,14 @@ class WsClient(url: String) {
     private var output: OutputStream? = null
     private val writeLock = Any()
     private val random = SecureRandom()
+
+    /** Sec-WebSocket-Key enviada neste handshake (o relé assina sobre ela). */
+    var lastWsKey: String = ""
+        private set
+
+    /** Bytes lidos além do fim do cabeçalho HTTP (ex.: server_proof no mesmo segmento). */
+    private var leftover: ByteArray = ByteArray(0)
+
     @Volatile
     var isOpen: Boolean = false
         private set
@@ -190,6 +198,7 @@ class WsClient(url: String) {
     private fun handshake() {
         val keyBytes = ByteArray(16).also { random.nextBytes(it) }
         val wsKey = Base64.getEncoder().encodeToString(keyBytes)
+        lastWsKey = wsKey
         val request = buildString {
             append("GET ").append(path).append(" HTTP/1.1\r\n")
             append("Host: ").append(host).append(":").append(port).append("\r\n")
@@ -197,20 +206,31 @@ class WsClient(url: String) {
             append("Connection: Upgrade\r\n")
             append("Sec-WebSocket-Key: ").append(wsKey).append("\r\n")
             append("Sec-WebSocket-Version: 13\r\n")
-            append("User-Agent: AdbStraker/2.4.2\r\n")
+            append("User-Agent: AdbStraker/2.5.0\r\n")
             append("\r\n")
         }
         output?.write(request.toByteArray(Charsets.US_ASCII))
         output?.flush()
 
-        // Lê o cabeçalho de resposta byte a byte até \r\n\r\n
+        // Lê o cabeçalho de resposta e GUARDA bytes além de \r\n\r\n
+        // (o relé v4 manda o server_proof logo depois do 101 — pode vir no
+        //  mesmo segmento TCP e NÃO pode ser descartado)
         val headBuf = StringBuilder()
+        val rawBuf = java.io.ByteArrayOutputStream()
         val block = ByteArray(1024)
         while (true) {
             val n = input?.read(block) ?: throw EOFException("ws: conexão fechada no handshake")
             if (n < 0) throw EOFException("ws: fim do stream no handshake")
+            rawBuf.write(block, 0, n)
             for (i in 0 until n) headBuf.append(block[i].toInt().toChar())
             if (headBuf.indexOf("\r\n\r\n") >= 0) break
+        }
+        val raw = rawBuf.toByteArray()
+        val marker = "\r\n\r\n".toByteArray(Charsets.US_ASCII)
+        val headerEnd = indexOfBytes(raw, marker)
+        if (headerEnd >= 0) {
+            val after = headerEnd + marker.size
+            if (raw.size > after) leftover = raw.copyOfRange(after, raw.size)
         }
         val head = headBuf.toString()
         val statusLine = head.lineSequence().firstOrNull()?.trim().orEmpty()
@@ -249,7 +269,25 @@ class WsClient(url: String) {
         }
     }
 
+    private fun indexOfBytes(data: ByteArray, pattern: ByteArray): Int {
+        outer@ for (i in 0..(data.size - pattern.size).coerceAtLeast(0)) {
+            for (j in pattern.indices) {
+                if (data[i + j] != pattern[j]) continue@outer
+            }
+            return i
+        }
+        return -1
+    }
+
     private fun readExact(n: Int): ByteArray {
+        // primeiro consome bytes que chegaram junto com o cabeçalho do handshake
+        if (leftover.isNotEmpty()) {
+            val take = leftover.size.coerceAtMost(n)
+            val out = leftover.copyOfRange(0, take)
+            leftover = if (take == leftover.size) ByteArray(0) else leftover.copyOfRange(take, leftover.size)
+            if (out.size == n) return out
+            return out + readExact(n - out.size)
+        }
         val buf = ByteArray(n)
         var off = 0
         val stream = input
@@ -347,6 +385,27 @@ class RelayBridge(
         val client = WsClient(VpsRelay.ctrlUrl(relayUrl, deviceId, token))
         client.connect(30_000)
         ws = client
+
+        // Prova ed25519 do relé v4 (key pinning à la RustDesk): o PRIMEIRO frame
+        // é a assinatura do servidor sobre a Sec-WebSocket-Key DESTE cliente.
+        // Relé falso / MITM = conexão recusada antes de qualquer dado.
+        val relayPub = com.revivelink.BuildConfig.VPS_RELAY_PUBKEY
+        if (relayPub.isNotBlank()) {
+            val proof = client.readMessage()
+            val sig = Regex("\"sig\"\\s*:\\s*\"([^\"]+)\"")
+                .find(String(proof.data, Charsets.UTF_8))?.groupValues?.get(1)
+            val okProof = proof.opcode == WsFrame.OP_TEXT && sig != null &&
+                com.revivelink.security.Ed25519.verifyServerProof(relayPub, client.lastWsKey, sig)
+            if (!okProof) {
+                client.close()
+                ws = null
+                throw IllegalStateException(
+                    "Relé VPS não autêntico (prova ed25519 falhou). " +
+                        "A chave pública embutida não corresponde ao servidor."
+                )
+            }
+            onStatus("Relé autêntico (ed25519 ✓)")
+        }
 
         val paired = kotlinx.coroutines.CompletableDeferred<Boolean>()
         var failMsg: String? = null

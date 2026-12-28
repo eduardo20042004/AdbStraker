@@ -112,6 +112,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.revivelink.vps.DeviceRegistry
+import com.revivelink.vps.DeviceRegistryStore
 import com.revivelink.vps.InstaBoxClient
 import com.revivelink.vps.RelayDevice
 import com.revivelink.vps.VpsBridges
@@ -1484,11 +1486,19 @@ private fun VpsRemotePanel(
     var autoStartAttempted by remember { mutableStateOf(false) }
     var devices by remember { mutableStateOf<List<RelayDevice>>(emptyList()) }
     var vpsStatus by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val registryStore = remember { DeviceRegistryStore(context) }
 
     LaunchedEffect(Unit) {
         while (true) {
             try {
-                devices = InstaBoxClient.relayDevices(BuildConfig.VPS_RELAY_URL)
+                val live = InstaBoxClient.relayDevices(BuildConfig.VPS_RELAY_URL)
+                // Mescla o estado vivo do relé com o HISTÓRICO LOCAL: os
+                // aparelhos já conectados ficam SEMPRE visíveis, online ou
+                // offline, com a última hora vista em minúsculas.
+                val merged = DeviceRegistry.mergeDevices(live, registryStore.load())
+                devices = merged
+                registryStore.save(merged.filter { it.online || it.lastSeen != null })
                 machineState = InstaBoxClient.machineState(
                     BuildConfig.INSTABOX_MACHINE_ID,
                     BuildConfig.INSTABOX_API_KEY
@@ -1594,7 +1604,7 @@ private fun VpsRemotePanel(
 
     if (devices.isEmpty()) {
         Text(
-            text = "Nenhum Helper no relé ainda. Instale o Helper no aparelho alvo via USB ou Wi-Fi (menu «Helper e APKs») — ele aparece aqui automaticamente com o ADB na porta 5555 ativo.",
+            text = "Nenhum aparelho ainda. Instale o Helper no alvo (menu «Helper e APKs») — ele aparece aqui automaticamente e continua listado mesmo depois de offline.",
             color = NeuTextMuted,
             fontSize = 10.5.sp,
             lineHeight = 14.sp
@@ -1604,26 +1614,40 @@ private fun VpsRemotePanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .neumorphicRaised(cornerRadius = 12.dp, backgroundColor = NeuSurfaceBright)
+                    .neumorphicRaised(cornerRadius = 14.dp, backgroundColor = NeuSurfaceBright)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = if (dev.online) "●" else "○",
+                            color = if (dev.online) NeuSuccess else NeuTextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = dev.name,
+                            color = if (dev.online) NeuTextPrimary else NeuTextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                     Text(
-                        text = dev.name,
-                        color = NeuTextPrimary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
-                    )
-                    Text(
-                        text = "ID ${dev.device.takeLast(10)} · ${if (dev.busy) "EM USO" else "LIVRE"}" +
-                            when (dev.adb5555) {
-                                true -> " · ADB pronto"
-                                false -> " · porta 5555 AUSENTE (reative via USB/Wi-Fi)"
-                                null -> ""
-                            },
+                        text = if (dev.online) {
+                            "ID ${dev.device.takeLast(10)} · ${if (dev.busy) "EM USO" else "LIVRE"}" +
+                                when (dev.adb5555) {
+                                    true -> " · adb pronto"
+                                    false -> " · porta 5555 ausente (reative via usb/wi-fi)"
+                                    null -> ""
+                                }
+                        } else {
+                            "offline — visto pela última vez: " +
+                                DeviceRegistry.formatLowercase(dev.lastSeen)
+                        },
                         color = NeuTextMuted,
                         fontSize = 10.sp,
                         maxLines = 1
@@ -1631,7 +1655,7 @@ private fun VpsRemotePanel(
                 }
                 NeumorphicButton(
                     onClick = {
-                        if (isConnecting || dev.busy) return@NeumorphicButton
+                        if (isConnecting || dev.busy || !dev.online) return@NeumorphicButton
                         scope.launch {
                             try {
                                 val bridge = VpsBridges.connectTo(
@@ -1661,7 +1685,11 @@ private fun VpsRemotePanel(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = if (dev.busy) "EM USO" else "CONECTAR",
+                        text = when {
+                            dev.busy -> "EM USO"
+                            !dev.online -> "OFFLINE"
+                            else -> "CONECTAR"
+                        },
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         maxLines = 1

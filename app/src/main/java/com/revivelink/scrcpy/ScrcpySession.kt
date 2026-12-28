@@ -515,6 +515,14 @@ class ScrcpySession(
             recorderInitialized(decoder, recorder)
             _isRecording.value = true
             _recordingStatus.value = "Gravando…"
+            // Força quadros: stream parado (ecrã estático) = MP4 vazio. O
+            // RESET_VIDEO pede um keyframe imediato ao servidor scrcpy e o
+            // WAKEUP garante que há imagem para gravar.
+            coroutineScope.launch(Dispatchers.IO) {
+                try { controller?.sendWakeUp() } catch (_: Throwable) {}
+                delay(120)
+                try { controller?.resetVideo() } catch (_: Throwable) {}
+            }
             AppLogBuffer.add(TAG, "Gravação iniciada (stream → ${outputFile.name})")
             Result.success(Unit)
         } catch (t: Throwable) {
@@ -593,6 +601,53 @@ class ScrcpySession(
         onStatus("Gravando ${safeDuration}s no stream…")
         delay(safeDuration * 1000L)
         return stopRecording()
+    }
+
+    /** Desbloqueio remoto do ALVO (acordar + deslizar + PIN opcional). */
+    fun unlockDevice(pin: String? = null) {
+        val ctl = controller ?: return
+        _recordingStatus.value = null
+        AppLogBuffer.add(TAG, "Desbloqueio remoto solicitado (pin=${if (pin.isNullOrBlank()) "não" else "sim"})")
+        ctl.sendUnlockSequence(pin, scrcpyVideoWidth, scrcpyVideoHeight)
+    }
+
+    /** Bloqueio remoto do ALVO (visor off + power). */
+    fun lockDevice() {
+        val ctl = controller ?: return
+        AppLogBuffer.add(TAG, "Bloqueio remoto solicitado")
+        ctl.sendLockSequence()
+    }
+
+    /**
+     * «Gravar o desbloqueio»: inicia a gravação do stream, força keyframe,
+     * executa a sequência de desbloqueio e finaliza — o MP4 mostra o ecrã
+     * acendendo e o desbloqueio acontecendo.
+     */
+    suspend fun recordUnlock(
+        pin: String?,
+        outputFile: File,
+        onStatus: (String) -> Unit = {}
+    ): Result<File> {
+        if (_isRecording.value) {
+            return Result.failure(IllegalStateException("Já existe uma gravação em andamento"))
+        }
+        val startRes = startRecording(outputFile)
+        if (startRes.isFailure) {
+            val err = startRes.exceptionOrNull() ?: IllegalStateException("Falha ao iniciar gravação")
+            onStatus(err.message ?: "Falha ao iniciar gravação")
+            return Result.failure(err)
+        }
+        onStatus("Gravando o desbloqueio…")
+        delay(600) // espera o keyframe do reset_video
+        unlockDevice(pin)
+        delay(3500) // acorda + swipe + pin + settle
+        // um último reset para garantir quadro final no MP4
+        try { controller?.resetVideo() } catch (_: Throwable) {}
+        delay(800)
+        val res = stopRecording()
+        res.onSuccess { onStatus("Desbloqueio gravado: ${it.name}") }
+        res.onFailure { onStatus(it.message ?: "Gravação do desbloqueio falhou") }
+        return res
     }
 
     suspend fun captureScreenshot(outputFile: File): Result<File> {

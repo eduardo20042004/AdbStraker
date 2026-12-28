@@ -30,6 +30,12 @@ object ControlMessage {
     const val KEYCODE_POWER = 26
     const val KEYCODE_APP_SWITCH = 187 // Recents
     const val KEYCODE_WAKEUP = 224
+    const val KEYCODE_ENTER = 66
+    const val KEYCODE_MENU = 82
+
+    /** KEYCODE_0..KEYCODE_9 (7..16) — teclado numérico do ecrã de bloqueio. */
+    fun keycodeForDigit(d: Char): Int? =
+        if (d in '0'..'9') 7 + (d - '0') else null
 
     /**
      * Creates a touch event packet according to Scrcpy v4.1 protocol.
@@ -104,6 +110,21 @@ object ControlMessage {
         dos.writeInt(metaState)
         dos.flush()
 
+        return baos.toByteArray()
+    }
+
+    /**
+     * Creates an inject-text packet (Type 1) — scrcpy 4.1: 1B type, 1B padding? não:
+     * layout: type(1) + length(4 BE) + utf8 bytes.
+     */
+    fun createTextEvent(text: String): ByteArray {
+        val textBytes = text.toByteArray(Charsets.UTF_8)
+        val baos = ByteArrayOutputStream(5 + textBytes.size)
+        val dos = DataOutputStream(baos)
+        dos.writeByte(TYPE_INJECT_TEXT)
+        dos.writeInt(textBytes.size)
+        dos.write(textBytes)
+        dos.flush()
         return baos.toByteArray()
     }
 

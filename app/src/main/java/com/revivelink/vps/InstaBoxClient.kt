@@ -8,13 +8,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-/** Dispositivo visível no relé VPS. */
+/** Dispositivo visível no relé VPS (presença à la RustDesk: online/offline + last_seen). */
 data class RelayDevice(
     val device: String,
     val name: String,
     val online: Boolean,
     val busy: Boolean = false,
-    val adb5555: Boolean? = null
+    val adb5555: Boolean? = null,
+    val since: Long? = null,
+    val lastSeen: Long? = null
 )
 
 /**
@@ -44,13 +46,19 @@ object InstaBoxClient {
         val out = mutableListOf<RelayDevice>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
+            fun epoch(field: String): Long? {
+                val v = o.optDouble(field, Double.NaN)
+                return if (v.isNaN() || v <= 0) null else (v * 1000).toLong()
+            }
             out.add(
                 RelayDevice(
                     device = o.optString("device", ""),
                     name = o.optString("name", o.optString("device", "")),
                     online = o.optBoolean("online", false),
                     busy = o.optBoolean("busy", false),
-                    adb5555 = if (o.has("adb5555")) o.optBoolean("adb5555") else null
+                    adb5555 = if (o.has("adb5555")) o.optBoolean("adb5555") else null,
+                    since = epoch("since"),
+                    lastSeen = epoch("last_seen")
                 )
             )
         }

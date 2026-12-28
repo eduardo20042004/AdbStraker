@@ -16,6 +16,7 @@ class RelayClient(
     @Suppress("unused") private val scope: CoroutineScope,
     private val baseUrl: String = BuildConfig.VPS_RELAY_URL,
     private val relayToken: String = BuildConfig.VPS_RELAY_TOKEN,
+    private val relayPubKeyB64: String = BuildConfig.VPS_RELAY_PUBKEY,
     private val adbPort: Int = 5555
 ) {
     private var core: RelayCore? = null
@@ -33,7 +34,9 @@ class RelayClient(
             name = name,
             baseUrl = baseUrl,
             token = relayToken,
+            relayPubKeyB64 = relayPubKeyB64,
             adbPort = adbPort,
+            opsProvider = AndroidOps(context),
             onStatusChange = { Companion.status.value = it },
             onAdbPortState = { Companion.adbPort5555.value = it }
         ).also { it.start() }
@@ -43,6 +46,38 @@ class RelayClient(
         core?.stop()
         core = null
         Log.i(TAG, "RelayClient parado")
+    }
+
+    /** Estado do aparelho para as ops remotas — SÓ dados de sistema, nada pessoal. */
+    private class AndroidOps(private val context: Context) : OpsProvider {
+        override fun deviceInfo(): Map<String, String> = mapOf(
+            "fabricante" to android.os.Build.MANUFACTURER,
+            "modelo" to android.os.Build.MODEL,
+            "android" to android.os.Build.VERSION.RELEASE,
+            "sdk" to android.os.Build.VERSION.SDK_INT.toString(),
+            "uptime_min" to (android.os.SystemClock.elapsedRealtime() / 60000L).toString()
+        )
+
+        override fun battery(): Map<String, String> {
+            val bm = context.getSystemService(android.os.BatteryManager::class.java)
+            val level = try {
+                bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+            } catch (_: Throwable) {
+                -1
+            }
+            val charging = try {
+                val st = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_STATUS)
+                    ?: -1
+                st == android.os.BatteryManager.BATTERY_STATUS_CHARGING ||
+                    st == android.os.BatteryManager.BATTERY_STATUS_FULL
+            } catch (_: Throwable) {
+                false
+            }
+            return mapOf(
+                "nivel" to level.toString(),
+                "carregando" to charging.toString()
+            )
+        }
     }
 
     companion object {

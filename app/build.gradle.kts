@@ -20,8 +20,8 @@ android {
         applicationId = "com.revivelink"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "2.4.2"
+        versionCode = 15
+        versionName = "2.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -35,6 +35,7 @@ android {
         }
         buildConfigField("String", "VPS_RELAY_URL", "\"${vpsProps.getProperty("relay_url", "")}\"")
         buildConfigField("String", "VPS_RELAY_TOKEN", "\"${vpsProps.getProperty("relay_token", "")}\"")
+        buildConfigField("String", "VPS_RELAY_PUBKEY", "\"${vpsProps.getProperty("relay_pubkey", "")}\"")
         buildConfigField("String", "INSTABOX_MACHINE_ID", "\"${vpsProps.getProperty("instabox_machine_id", "")}\"")
         buildConfigField("String", "INSTABOX_API_KEY", "\"${vpsProps.getProperty("instabox_api_key", "")}\"")
     }
@@ -65,7 +66,7 @@ android {
             signingConfig = if (keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
-                signingConfigs.getByName("debug")
+                signingConfigs.getByName("debugConfig")
             }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

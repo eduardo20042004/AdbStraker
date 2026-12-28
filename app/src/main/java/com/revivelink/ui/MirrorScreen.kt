@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CropSquare
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -1163,6 +1165,100 @@ fun MirrorScreen(
                 iconSize = 18.dp,
                 cornerRadius = 11.dp,
                 modifier = Modifier.weight(1f)
+            )
+        }
+
+        // 7b. Desbloqueio/bloqueio remoto do ALVO + gravar o desbloqueio
+        var showUnlockPin by remember { mutableStateOf(false) }
+        var unlockPin by remember { mutableStateOf("") }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            NeumorphicButton(
+                onClick = { showUnlockPin = true },
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(Icons.Default.LockOpen, contentDescription = null, tint = NeuSuccess,
+                    modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("DESBLOQUEAR", style = MaterialTheme.typography.labelSmall)
+            }
+            NeumorphicButton(
+                onClick = { session.lockDevice() },
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = null, tint = NeuAccentCoral,
+                    modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("BLOQUEAR", style = MaterialTheme.typography.labelSmall)
+            }
+            NeumorphicButton(
+                onClick = {
+                    if (isRecording) return@NeumorphicButton
+                    coroutineScope.launch {
+                        val file = recordingRepository.createVideoFile("$deviceTitle-desbloqueio")
+                        session.recordUnlock(
+                            unlockPin.takeIf { it.isNotBlank() },
+                            file
+                        ) { st -> Toast.makeText(context, st, Toast.LENGTH_SHORT).show() }
+                            .onSuccess { f ->
+                                Toast.makeText(context, "Desbloqueio gravado: ${f.name}", Toast.LENGTH_LONG).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, "Falha: ${err.message}", Toast.LENGTH_LONG).show()
+                            }
+                    }
+                },
+                isOutlinedCoral = true,
+                cornerRadius = 14.dp,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp)
+            ) {
+                Icon(Icons.Default.FiberManualRecord, contentDescription = null, tint = NeuAccentCoral,
+                    modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("GRAVAR DESBLOQUEIO", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+        }
+
+        if (showUnlockPin) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showUnlockPin = false },
+                title = { Text("Desbloquear o aparelho alvo") },
+                text = {
+                    Column {
+                        Text(
+                            "Acorda o aparelho, desliza o desbloqueio e digita o PIN " +
+                                "remotamente. Deixe vazio se não há PIN.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        androidx.compose.material3.OutlinedTextField(
+                            value = unlockPin,
+                            onValueChange = { unlockPin = it.filter { c -> c.isDigit() }.take(12) },
+                            label = { Text("PIN (opcional)") },
+                            singleLine = true
+                        )
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showUnlockPin = false
+                        session.unlockDevice(unlockPin.takeIf { it.isNotBlank() })
+                    }) { Text("DESBLOQUEAR") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showUnlockPin = false }) {
+                        Text("Cancelar")
+                    }
+                }
             )
         }
 

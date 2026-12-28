@@ -3,20 +3,33 @@ package com.revivelink.host
 import java.net.InetSocketAddress
 import java.net.Socket
 
+/** Dados de estado do aparelho para as ops remotas (implementado pelo
+ *  RelayClient com APIs Android; nos testes JVM, por um fake). */
+interface OpsProvider {
+    fun deviceInfo(): Map<String, String>
+    fun battery(): Map<String, String>
+}
+
 /**
  * Núcleo puro do cliente do AdbStraker Relay — SEM dependências Android.
- * Conecta por wss, registra o aparelho, pareia com um controlador e faz o
- * pipe do adbd local na porta [adbPort], com reconexão e backoff. Estados
- * e problemas saem por callbacks (status/adb_error) — o RelayClient
- * (Android) apenas cola isso ao Context/BuildConfig. Testável em JVM real
- * contra um relé de verdade (RelayCoreIntegrationTest).
+ * Conecta por wss, VERIFICA A PROVA ed25519 DO SERVIDOR (server_proof, mecanismo
+ * de key pinning do RustDesk), registra o aparelho, mantém PRESENÇA com
+ * heartbeat {"type":"hb"} a cada 15 s (RustDesk REG_INTERVAL), pareia com um
+ * controlador e faz o pipe do adbd local na porta [adbPort], com reconexão e
+ * backoff. Frames binários que começam com '{' (quando o pipe não está aberto)
+ * são ops de estado JSON respondidas por texto. Estados e problemas saem por
+ * callbacks (status/adb_error) — o RelayClient (Android) apenas cola isso ao
+ * Context/BuildConfig. Testável em JVM real contra um relé de verdade
+ * (RelayCoreIntegrationTest).
  */
 class RelayCore(
     val deviceId: String,
     val name: String,
     private val baseUrl: String,
     private val token: String,
+    private val relayPubKeyB64: String = "",
     private val adbPort: Int = 5555,
+    private val opsProvider: OpsProvider? = null,
     private val onStatusChange: (String) -> Unit = {},
     private val onAdbPortState: (Boolean) -> Unit = {}
 ) {
@@ -75,6 +88,70 @@ class RelayCore(
         } catch (_: Throwable) {}
     }
 
+    /** Escapa texto para JSON simples (valores controlados pelo aparelho). */
+    private fun jesc(v: String): String = v.replace("\\", "\\\\")
+        .replace("\"", "\\\"").replace("\n", " ").replace("\r", " ")
+
+    /**
+     * Ops de estado (frames binários começando com '{' quando o pipe ADB não
+     * está aberto) — resposta sempre por TEXTO. Nada de dados pessoais: só
+     * ping/estado do aparelho/bateria. Entrada remota e espelhamento continuam
+     * exigindo a porta 5555 (canal ADB).
+     */
+    private fun handleOp(client: WsClient, raw: ByteArray) {
+        val op = try {
+            val s = String(raw, Charsets.UTF_8).trim()
+            Regex("\"op\"\\s*:\\s*\"([a-z_]+)\"").find(s)?.groupValues?.get(1) ?: ""
+        } catch (_: Throwable) {
+            ""
+        }
+        val body = when (op) {
+            "ping" -> "\"ok\":true,\"ts\":${System.currentTimeMillis()}"
+            "deviceinfo" -> opsProvider?.deviceInfo()?.let {
+                "\"ok\":true,\"info\":{" + it.entries.joinToString(",") {
+                        (k, v) -> "\"${jesc(k)}\":\"${jesc(v)}\""
+                } + "}"
+            } ?: "\"ok\":false,\"error\":\"sem provedor de estado\""
+            "battery" -> opsProvider?.battery()?.let {
+                "\"ok\":true,\"battery\":{" + it.entries.joinToString(",") {
+                        (k, v) -> "\"${jesc(k)}\":\"${jesc(v)}\""
+                } + "}"
+            } ?: "\"ok\":false,\"error\":\"sem provedor de estado\""
+            else -> "\"ok\":false,\"error\":\"op desconhecida: ${jesc(op.ifBlank { "?" })}\""
+        }
+        try {
+            client.sendText("{\"type\":\"op_result\",\"op\":\"${jesc(op.ifBlank { "?" })}\",$body}")
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * Lê o PRIMEIRO frame após o handshake e EXIGE o server_proof ed25519 do
+     * relé (assinatura sobre a Sec-WebSocket-Key DESTE cliente — mecanismo de
+     * key pinning do RustDesk). Relé falso, MITM ou relé sem a chave privada
+     * certa = conexão recusada (o loop reconecta com espera longa).
+     */
+    private fun verifyServerProof(client: WsClient): Boolean {
+        if (relayPubKeyB64.isBlank()) return true
+        return try {
+            val (op, data) = client.readMessage()
+            if (op != WsFrame.OP_TEXT) {
+                onStatusChange("relé sem prova ed25519 — recusado")
+                return false
+            }
+            val text = String(data, Charsets.UTF_8)
+            val sig = Regex("\"sig\"\\s*:\\s*\"([^\"]+)\"").find(text)?.groupValues?.get(1)
+            val ok = text.contains("server_proof") && sig != null &&
+                Ed25519.verifyServerProof(relayPubKeyB64, client.lastWsKey, sig)
+            if (!ok) {
+                onStatusChange("relé não autêntico — prova ed25519 falhou")
+            }
+            ok
+        } catch (_: Throwable) {
+            onStatusChange("relé não autêntico — sem prova válida")
+            false
+        }
+    }
+
     private fun loop() {
         if (baseUrl.isBlank() || token.isBlank()) {
             onStatusChange("sem configuração")
@@ -86,24 +163,35 @@ class RelayCore(
                 val client = WsClient(RelayUrls.helperUrl(baseUrl, deviceId, name, token))
                 synchronized(lock) { ws = client }
                 client.connect(20_000)
-                onStatusChange("conectado ao relé")
+
+                if (!verifyServerProof(client)) {
+                    onStatusChange("relé não autêntico — prova ed25519 falhou")
+                    // não martelar contra um relé estranho: espera longa
+                    closeAll()
+                    if (!running) break
+                    try { Thread.sleep(60_000) } catch (_: InterruptedException) { break }
+                    continue
+                }
+                onStatusChange("relé verificado (ed25519)")
                 backoffMs = 3_000L
 
                 adbReported = null
                 sendStatus(client, probeAdb())
 
-                // keepalive: ping a cada 15 s (o relé também faz heartbeat)
+                // presença + keepalive: {"type":"hb"} e PING a cada 15 s
+                // (RustDesk: REG_INTERVAL=15s; servidor considera offline após 30s)
                 val pingThread = Thread(null, {
                     while (running) {
                         try {
                             Thread.sleep(15_000)
                             client.sendPing()
+                            client.sendText("{\"type\":\"hb\"}")
                         } catch (_: Throwable) {
                             try { client.close() } catch (_: Throwable) {}
                             break
                         }
                     }
-                }, "RelayCore-ping").apply {
+                }, "RelayCore-presence").apply {
                     isDaemon = true
                     start()
                 }
@@ -148,6 +236,9 @@ class RelayCore(
                                 p.getOutputStream().write(data)
                                 p.getOutputStream().flush()
                             } catch (_: Throwable) {}
+                        } else if (data.isNotEmpty() && data[0] == '{'.code.toByte()) {
+                            // pipe não aberto (porta ADB morta): ops de estado JSON
+                            handleOp(client, data)
                         }
                     }
                 }

@@ -10,8 +10,8 @@
 Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 
 [![Release](https://img.shields.io/github/v/release/eduardo20042004/AdbStraker?style=flat-square&color=18181B&label=release)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
-[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.4.2-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
-[![AdbStraker Helper](https://img.shields.io/badge/AdbStraker%20Helper-v1.3.0-22C55E?style=flat-square&logo=android&logoColor=white)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
+[![Download AdbStraker](https://img.shields.io/badge/AdbStraker-v2.5.0-FFFFFF?style=flat-square&logo=android&logoColor=09090B)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
+[![AdbStraker Helper](https://img.shields.io/badge/AdbStraker%20Helper-v1.5.0-22C55E?style=flat-square&logo=android&logoColor=white)](https://github.com/eduardo20042004/AdbStraker/releases/latest)
 [![License](https://img.shields.io/badge/license-Apache--2.0-3B82F6?style=flat-square)](LICENSE)
 
 </div>
@@ -32,12 +32,20 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 
 **AdbStraker** é um cliente open-source do **scrcpy** que roda **no próprio Android**: visualize e controle outro celular (por exemplo, um aparelho com tela quebrada ou sem resposta) direto do seu smartphone — pela rede local Wi-Fi, por um cabo USB-C OTG **ou pela Internet através de uma VPS** (relé InstaBox). O tráfego local fica na sua rede ou no cabo; a longa distância passa por **sua própria máquina na nuvem**.
 
+## 🆕 Novidades da v2.5.0
+
+- **Lista de aparelhos sempre visível** — a aba VPS mantém TODOS os aparelhos que já se conectaram, mesmo **offline**, com a data/hora do último contato em fonte minúscula (pt-BR). Sobrevive a reinícios do relay.
+- **Controles remotos de tela** — na aba VPS: **DESBLOQUEAR**, **BLOQUEAR** e **GRAVAR DESBLOQUEIO** (envia PIN/keycodes por ADB e acorda a tela do alvo antes de espelhar).
+- **Gravação MP4 corrigida** — `reset_video` + força de keyframe no início da gravação: nada mais de «Nenhum quadro foi gravado» ao gravar depois de abrir o espelho.
+- **Verificação ed25519 do relé (estilo RustDesk)** — o relay assina um desafio por conexão com sua chave privada; Helper e controlador **recusam relé falso/MITM** em vez de só avisar.
+- **Helper v1.5.0 invisível** — abrir o ícone não mostra NADA (inicia o serviço e fecha, inclusive no Android 10); presença a cada 15 s; ops de estado remotas (`ping`/`aparelho`/`bateria`); prova do relé em modo **estrito**.
+- **Servidor próprio no repositório** — [`server/relay_v4.py`](server/) é exatamente o código que roda em produção, e [`tools/`](tools/) traz os testes usados antes de cada release.
 ## ✨ Funcionalidades
 
 - **Modos Wi-Fi, USB-C OTG e VPS** — conexão por Wi-Fi/hotspot local (ADB TCP/IP), por cabo direto com ponte ADB em loopback em memória, ou à distância pelo **AdbStraker Relay** hospedado na sua máquina InstaBox.
-- **Acesso à distância via VPS (InstaBox)** — aba **VPS** na tela inicial: mostra a máquina (`NO AR` / `EM PAUSA`), tem botão **INICIAR** para acordá-la pela API oficial e lista os aparelhos conectados ao relé em tempo real (livre/em uso), com um toque para conectar.
+- **Acesso à distância via VPS (InstaBox)** — aba **VPS** na tela inicial: mostra a máquina (`NO AR` / `EM PAUSA`), tem botão **INICIAR** para acordá-la pela API oficial e lista os aparelhos conectados ao relé em tempo real (livre/em uso) — **e mantém os offline visíveis com data/hora do último contato** —, com um toque para conectar e botões **DESBLOQUEAR / BLOQUEAR / GRAVAR DESBLOQUEIO** para a tela do alvo.
 - **Máquina sempre acordada durante o uso** — o app renova automaticamente o *activity lease* da InstaBox a cada 25 s de sessão (impede a auto-pausa de 30 min); ao terminar, a máquina volta a pausar sozinha.
-- **Helper embutido no APK** — o **AdbStraker Helper v1.3.0** agora vive DENTRO do AdbStraker (`assets/adbstraker-helper.apk`): instale no alvo via USB OTG ou Wi-Fi com um toque, **sem baixar nada** (Menu → Helper e APKs). Também continua disponível como APK separado.
+- **Helper embutido no APK** — o **AdbStraker Helper v1.5.0** vive DENTRO do AdbStraker (`assets/adbstraker-helper.apk`): instale no alvo via USB OTG ou Wi-Fi com um toque, **sem baixar nada** (Menu → Helper e APKs). O v1.5.0 abre **invisível** (inicia o serviço e fecha) e **recusa relé não autêntico** (prova ed25519 estrita). Também continua disponível como APK separado.
 - **Helper conectado à distância** — o Helper agora fala com o AdbStraker Relay (WebSocket, TLS): registra o aparelho pelo ANDROID_ID e, quando um controlador pareia, faz o pipe do ADB (`127.0.0.1:5555`) até a VPS com reconexão automática.
 - **ID do alvo capturado na instalação** — ao instalar o Helper (USB/Wi-Fi), o app lê o `android_id` do aparelho e o associa ao alvo — é a identidade usada pelo relé.
 - **Pareamento sem fio Android 11+** — pareie via QR code ou código de 6 dígitos com mDNS. O AdbStraker **não precisa de permissão de câmera**.
@@ -93,7 +101,7 @@ Mantido por **[@eduardo20042004](https://github.com/eduardo20042004)**
 Alternativa via PC:
 
 ```bash
-adb install AdbStraker-Helper-v1.3.0.apk
+adb install AdbStraker-Helper-v1.5.0.apk
 adb shell settings put global adb_allowed_connection_time 0
 adb shell pm grant com.revivelink.host android.permission.WRITE_SECURE_SETTINGS
 adb shell dumpsys deviceidle whitelist +com.revivelink.host
@@ -110,6 +118,7 @@ A aba **VPS** (à direita de Wi-Fi / USB OTG) conecta seus aparelhos pela Intern
 2. Se a máquina estiver **EM PAUSA**, toque em **INICIAR** — o app acorda a máquina pela API da InstaBox e espera ela subir.
 3. Toque em **CONECTAR** no aparelho desejado: o app cria uma ponte local (`127.0.0.1:<porta>`) e entra no mesmo fluxo de espelhamento/controle — tudo funciona como se fosse Wi-Fi.
 4. Durante a sessão o app mantém a máquina acordada (lease renovado a cada 25 min). Ao fechar a sessão, a máquina volta a pausar sozinha após 30 min de ociosidade.
+5. **Controles de tela do alvo** na aba VPS: **DESBLOQUEAR** acorda e desbloqueia a tela (PIN/keycodes por ADB), **BLOQUEAR** apaga e trava, e **GRAVAR DESBLOQUEIO** grava o MP4 do desbloqueio por segurança — úteis quando o alvo está longe, com tela apagada ou bloqueado.
 
 **Requisitos do modo VPS:** Helper instalado no alvo com ADB na porta 5555 ativo (reativar via USB/Wi-Fi após reiniciar o alvo) e máquina InstaBox com crédito/ativo.
 
@@ -151,6 +160,7 @@ Controlador ── ponte local 127.0.0.1:<p> ── wss ──> AdbStraker Relay
 
 - **Requisitos:** JDK 17+, Android SDK (`compileSdk = 37`, `targetSdk = 36`, `minSdk = 26`).
 - **Gradle:** wrapper incluso (`gradle-9.4.1`).
+- **Servidor:** o relay usado à distância está em [`server/`](server/) (systemd + protocolo) e os testes de validação em [`tools/`](tools/).
 
 ```bash
 git clone https://github.com/eduardo20042004/AdbStraker.git
@@ -176,8 +186,8 @@ Baixe sempre a versão mais recente na página de [**Releases**](https://github.
 
 | Arquivo | App | Instalar em |
 | :-- | :-- | :-- |
-| `AdbStraker-v2.4.2.apk` | Controle/espelho (controlador) — **Helper já embutido** | Seu celular |
-| `AdbStraker-Helper-v1.3.0.apk` | Companheiro headless (o mesmo que vem dentro do app) | Celular com tela quebrada |
+| `AdbStraker-v2.5.0.apk` | Controle/espelho (controlador) — **Helper v1.5.0 já embutido** | Seu celular |
+| `AdbStraker-Helper-v1.5.0.apk` | Companheiro headless (o mesmo que vem dentro do app) | Celular com tela quebrada |
 
 ## 🙏 Créditos e licença
 

@@ -197,6 +197,77 @@ class ScrcpyController(
         sendRaw(ControlMessage.createSetClipboardEvent(text, paste))
     }
 
+    /** Envia texto literal (scrcpy TYPE_INJECT_TEXT) — usado pelo PIN se o
+     *  ecrã de bloqueio aceitar entrada de texto. */
+    fun sendText(text: String) {
+        sendRaw(ControlMessage.createTextEvent(text))
+    }
+
+    /** Swipe sintético em coordenadas do VÍDEO (espaço do dispositivo alvo). */
+    fun sendSwipe(
+        x1: Int, y1: Int, x2: Int, y2: Int,
+        screenWidth: Int, screenHeight: Int,
+        steps: Int = 12, stepDelayMs: Long = 16
+    ) {
+        if (isClosed.get()) return
+        val pointer = 7L // ponteiro virtual dedicado aos gestos automáticos
+        sendTouchEvent(ControlMessage.ACTION_DOWN, pointer, x1, y1, screenWidth, screenHeight)
+        coroutineScope.launch(Dispatchers.IO) {
+            repeat(steps) { i ->
+                delay(stepDelayMs)
+                val t = (i + 1).toFloat() / (steps + 1)
+                val x = (x1 + (x2 - x1) * t).toInt()
+                val y = (y1 + (y2 - y1) * t).toInt()
+                sendTouchEvent(ControlMessage.ACTION_MOVE, pointer, x, y, screenWidth, screenHeight)
+            }
+            delay(stepDelayMs)
+            sendTouchEvent(ControlMessage.ACTION_UP, pointer, x2, y2, screenWidth, screenHeight)
+        }
+    }
+
+    /**
+     * Desbloqueio automático: acorda (WAKEUP), dispensa o keyguard (MENU),
+     * faz o swipe para cima e digita o PIN por keycodes numéricos + ENTER.
+     * Cada etapa espera um pouco — o keyguard demora a aceitar eventos.
+     */
+    fun sendUnlockSequence(pin: String?, screenWidth: Int, screenHeight: Int) {
+        if (isClosed.get()) return
+        sendWakeUp()
+        coroutineScope.launch(Dispatchers.IO) {
+            try {
+                delay(350)
+                sendRaw(ControlMessage.createBackOrScreenOnEvent(ControlMessage.ACTION_DOWN))
+                delay(60)
+                sendRaw(ControlMessage.createBackOrScreenOnEvent(ControlMessage.ACTION_UP))
+                delay(500)
+                // swipe para cima (deslize de desbloqueio), centro-baixo → centro-meio
+                val cx = screenWidth / 2
+                sendSwipe(cx, (screenHeight * 0.78f).toInt(), cx, (screenHeight * 0.35f).toInt(),
+                    screenWidth, screenHeight)
+                delay(700)
+                if (!pin.isNullOrBlank()) {
+                    for (c in pin) {
+                        val kc = ControlMessage.keycodeForDigit(c) ?: continue
+                        pressKey(kc)
+                        delay(120)
+                    }
+                    delay(150)
+                    pressKey(ControlMessage.KEYCODE_ENTER)
+                }
+            } catch (_: Throwable) {}
+        }
+    }
+
+    /** Bloqueio: desliga o visor (SET_SCREEN_POWER_MODE off) + tecla POWER. */
+    fun sendLockSequence() {
+        if (isClosed.get()) return
+        setScreenPowerMode(false)
+        coroutineScope.launch(Dispatchers.IO) {
+            delay(120)
+            try { sendPower() } catch (_: Throwable) {}
+        }
+    }
+
     fun close() {
         if (!isClosed.compareAndSet(false, true)) return
         reliableChannel.close()

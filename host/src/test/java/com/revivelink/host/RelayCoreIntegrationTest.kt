@@ -2,6 +2,7 @@ package com.revivelink.host
 
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.BeforeClass
@@ -29,6 +30,9 @@ class RelayCoreIntegrationTest {
     companion object {
         private const val RELAY_PORT = 9352
         private const val TOKEN = "test-token-integration"
+        // semente ed25519 FIXA do relé de teste (não é segredo — só teste)
+        private const val TEST_SEED_B64 = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+        private const val TEST_PUB_B64 = "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg="
         private var relayProcess: Process? = null
         private lateinit var relayLog: StringBuilder
 
@@ -37,10 +41,14 @@ class RelayCoreIntegrationTest {
         fun startRelay() {
             relayLog = StringBuilder()
             val relayScript = System.getenv("RELAY_SCRIPT")
-                ?: "/home/z/my-project/scripts/relay_server.py"
+                ?: if (java.io.File("scripts/relay_server.py").exists()) "scripts/relay_server.py"
+                else "../scripts/relay_server.py"
             relayProcess = ProcessBuilder("python3", relayScript).apply {
                 environment()["ADBSTRAKER_PORT"] = "$RELAY_PORT"
                 environment()["ADBSTRAKER_TOKEN"] = TOKEN
+                environment()["ADBSTRAKER_SEED_B64"] = TEST_SEED_B64
+                environment()["ADBSTRAKER_REGISTRY"] =
+                    java.nio.file.Files.createTempDirectory("reg").resolve("registry.json").toString()
                 redirectErrorStream(true)
             }.start()
             thread(isDaemon = true) {
@@ -75,8 +83,9 @@ class RelayCoreIntegrationTest {
             val deadline = System.currentTimeMillis() + 25_000
             while (System.currentTimeMillis() < deadline) {
                 val json = try { httpGet("http://127.0.0.1:$RELAY_PORT/devices") } catch (_: Throwable) { "" }
-                val m = Regex("\"device\"\\s*:\\s*\"([^\"]+)\"").find(json)
-                if (m != null && m.groupValues[1] == expected) return m.groupValues[1]
+                val ids = Regex("\"device\"\\s*:\\s*\"([^\"]+)\"").findAll(json)
+                    .map { it.groupValues[1] }.toList()
+                if (ids.contains(expected)) return expected
                 Thread.sleep(300)
             }
             fail("aparelho $expected não apareceu no relé: ${relayLog.takeLast(400)}")
@@ -93,8 +102,138 @@ class RelayCoreIntegrationTest {
         name = "Aparelho de Teste",
         baseUrl = "ws://127.0.0.1:$RELAY_PORT",
         token = TOKEN,
-        adbPort = adbPort
+        relayPubKeyB64 = TEST_PUB_B64,
+        adbPort = adbPort,
+        opsProvider = object : OpsProvider {
+            override fun deviceInfo(): Map<String, String> =
+                mapOf("modelo" to "Teste-JVM", "android" to "37")
+            override fun battery(): Map<String, String> =
+                mapOf("nivel" to "87", "carregando" to "false")
+        }
     )
+
+    @Test
+    fun `server_proof do rele v4 e exigido e verificado`() {
+        // chave certa: a prova passa e o aparelho se registra
+        val core = newCore(59997, "dev-proof")
+        core.start()
+        try {
+            waitForDeviceId("dev-proof")
+        } finally {
+            core.stop()
+        }
+        // relé FALSO (não tem a chave privada): helper recebe prova podre e
+        // NÃO fala mais nada — sem status, sem hb, sem binário
+        val fake = ServerSocket(RELAY_PORT + 1)
+        val fakeThread = thread(isDaemon = true) {
+            val s = try { fake.accept() } catch (_: Throwable) { return@thread }
+            val ins = s.getInputStream()
+            val req = StringBuilder()
+            val buf = ByteArray(2048)
+            var n = ins.read(buf)
+            while (n > 0 && !req.contains("\r\n\r\n")) {
+                req.append(String(buf, 0, n, Charsets.US_ASCII))
+                n = ins.read(buf)
+            }
+            val wsKey = Regex("Sec-WebSocket-Key: (.*)").find(req.toString())
+                ?.groupValues?.get(1)?.trim() ?: ""
+            val accept = RelayUrls.expectedAccept(wsKey)
+            s.getOutputStream().write(
+                ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n" +
+                    "Connection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            s.getOutputStream().flush()
+            // prova INVÁLIDA (assinatura de mentira)
+            s.getOutputStream().write(
+                buildFrameBytes(WsFrame.OP_TEXT,
+                    "{\"type\":\"server_proof\",\"v\":4,\"sig\":\"AAAAQUJDREVGRw==\"}")
+            )
+            s.getOutputStream().flush()
+            // agora escuta: nada deve chegar por 3 s
+            s.soTimeout = 3_000
+            val silence = try {
+                val b = ByteArray(512)
+                ins.read(b)
+            } catch (_: Throwable) {
+                -1 // timeout = silêncio = correto
+            }
+            if (silence > 0) {
+                fakeSilenceFailed = true
+            }
+            s.close()
+        }
+        val badCore = RelayCore(
+            deviceId = "dev-proof-mau",
+            name = "Aparelho de Teste",
+            baseUrl = "ws://127.0.0.1:${RELAY_PORT + 1}",
+            token = TOKEN,
+            relayPubKeyB64 = TEST_PUB_B64,
+            adbPort = 59997
+        )
+        badCore.start()
+        try {
+            Thread.sleep(5_000)
+            assertFalse("helper FALOU com um relé falso!", fakeSilenceFailed)
+        } finally {
+            badCore.stop()
+            fake.close()
+            fakeThread.interrupt()
+        }
+    }
+
+    @Volatile
+    private var fakeSilenceFailed = false
+
+    /** Frame WS mínimo (sem mask — o relé aceita? não: cliente deve mascarar; aqui só teste de leitura não acontece) */
+    private fun buildFrameBytes(opcode: Int, payload: String): ByteArray {
+        val p = payload.toByteArray(Charsets.UTF_8)
+        val head = if (p.size < 126) byteArrayOf((0x80 or opcode).toByte(), p.size.toByte())
+        else byteArrayOf((0x80 or opcode).toByte(), 126, (p.size shr 8).toByte(), p.size.toByte())
+        return head + p
+    }
+
+    @Test
+    fun `ops de estado respondem por texto quando o pipe nao esta aberto`() {
+        val core = newCore(59996, "dev-ops") // porta morta → sem pipe
+        core.start()
+        try {
+            waitForDeviceId("dev-ops")
+            val ctrl = WsClient(ctrlUrl("dev-ops"))
+            ctrl.connect(6_000)
+            // pareia (adb_error pode chegar — porta 59996 não existe)
+            val pairDeadline = System.currentTimeMillis() + 15_000
+            var paired = false
+            while (System.currentTimeMillis() < pairDeadline && !paired) {
+                val (op, data) = ctrl.readMessage()
+                if (op == WsFrame.OP_TEXT && String(data).contains("paired")) paired = true
+            }
+            assertTrue("pareamento não chegou", paired)
+
+            val ops = listOf(
+                "{\"op\":\"ping\"}" to "\"op\":\"ping\".*\"ok\":true",
+                "{\"op\":\"deviceinfo\"}" to "\"info\".*\"modelo\":\"Teste-JVM\"",
+                "{\"op\":\"battery\"}" to "\"nivel\":\"87\"",
+                "{\"op\":\"xpto\"}" to "\"ok\":false"
+            )
+            for ((payload, expect) in ops) {
+                ctrl.sendBinary(payload.toByteArray(Charsets.UTF_8))
+                val deadline = System.currentTimeMillis() + 10_000
+                var got = ""
+                while (System.currentTimeMillis() < deadline && got.isEmpty()) {
+                    val (op, data) = ctrl.readMessage()
+                    val s = String(data)
+                    if (op == WsFrame.OP_TEXT && s.contains("op_result")) {
+                        if (Regex(expect).containsMatchIn(s)) got = s
+                    }
+                }
+                assertTrue("resposta da op '$payload' não bateu ($expect): $got",
+                    got.isNotEmpty())
+            }
+        } finally {
+            core.stop()
+        }
+    }
 
     @Test
     fun `helper registra no rele e relata adb_error quando a porta 5555 nao responde`() {
